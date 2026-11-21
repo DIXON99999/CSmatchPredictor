@@ -3,7 +3,10 @@
 //  - light refresh (predict + settle + capture maps) every REFRESH_MINUTES
 //  - full backfill (rebuild ratings + H2H) every BACKFILL_HOURS
 // Runs never overlap. Disable with SCHEDULER=0.
-import { runRefresh, runBackfill, pollLive } from './ingest.js'
+// On startup it catches up on whatever it missed while switched off: a full
+// backfill first if the last one is older than BACKFILL_HOURS, then a refresh
+// that settles every result since the last settle (not just the latest page).
+import { runRefresh, runBackfill, pollLive, isBackfillDue } from './ingest.js'
 
 const LIVE_MS = Number(process.env.LIVE_SECONDS || 60) * 1000
 const REFRESH_MS = Number(process.env.REFRESH_MINUTES || 30) * 60_000
@@ -32,10 +35,18 @@ async function live() {
   lastLive = n
 }
 
+async function startupCatchUp() {
+  if (await isBackfillDue(BACKFILL_MS / 3_600_000)) {
+    console.log('[scheduler] last full backfill is stale — rebuilding ratings first')
+    await runBackfill()
+  }
+  await runRefresh()
+}
+
 export function startScheduler() {
   if (process.env.SCHEDULER === '0') { console.log('[scheduler] disabled (SCHEDULER=0)'); return }
   console.log(`[scheduler] on — live poll every ${LIVE_MS / 1000}s, refresh every ${REFRESH_MS / 60000}m, full backfill every ${BACKFILL_MS / 3600000}h`)
-  setTimeout(() => guarded(runRefresh, 'initial refresh'), 3_000)
+  setTimeout(() => guarded(startupCatchUp, 'startup catch-up'), 3_000)
   setInterval(() => guarded(live, 'live poll', true), LIVE_MS) // quiet: logs only when the live count changes
   setInterval(() => guarded(runRefresh, 'refresh'), REFRESH_MS)
   setInterval(() => guarded(runBackfill, 'backfill'), BACKFILL_MS)

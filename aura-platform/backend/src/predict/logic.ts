@@ -121,6 +121,37 @@ export function staleUpcomingIds(
     .map((r) => r.matchId)
 }
 
+// ── Catch-up after downtime ──────────────────────────────────────────────────
+// The backend may only run now and then (opened once a day), so on each run it
+// works out how much it missed instead of assuming it ran 30 minutes ago.
+
+const HOUR_MS = 3_600_000
+/** Re-read results this far before the last settle: matches finish hours after
+ *  their scheduled start, and the past feed is sorted by scheduled start. */
+export const SETTLE_OVERLAP_MS = 6 * HOUR_MS
+export const SETTLE_MAX_PAGES = 40 // ~4000 matches; longer gaps are covered by the full backfill
+
+/** Settling pages back through results (newest first): fetch another page?
+ *  Always reads `minPages`; then keeps going while the page just read still
+ *  reaches past the last successful settle (minus the overlap). With no record
+ *  of a previous settle, stops at `minPages`. */
+export function settleKeepPaging(
+  pagesRead: number,
+  oldestScheduledAt: string | null | undefined,
+  lastSettledAt: Date | null,
+  minPages = 2,
+  maxPages = SETTLE_MAX_PAGES,
+): boolean {
+  if (pagesRead < minPages) return true
+  if (pagesRead >= maxPages || !lastSettledAt || !oldestScheduledAt) return false
+  return new Date(oldestScheduledAt).getTime() > lastSettledAt.getTime() - SETTLE_OVERLAP_MS
+}
+
+/** Is a full ratings rebuild due? (never ran, or ran longer ago than `hours`) */
+export function backfillDue(lastBackfillAt: Date | null, hours: number, now: Date = new Date()): boolean {
+  return !lastBackfillAt || now.getTime() - lastBackfillAt.getTime() >= hours * HOUR_MS
+}
+
 // ── History ──────────────────────────────────────────────────────────────────
 /** A stored prediction is P(its own team A wins); a results row may list the
  *  teams the other way round. Re-orient it to the row's team A. */

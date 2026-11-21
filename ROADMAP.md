@@ -134,6 +134,13 @@ _Last updated: 2026-11-16_
 
 ## Done
 
+- 2026-11-21 — **Startup catch-up** so the backend can run part-time (opened
+  once a day): `ingest_state` table records the last settle/backfill; on start
+  the scheduler runs a full backfill first if the last one is >12h old, and the
+  refresh pages back through results until it covers everything since the last
+  settle (`logic.settleKeepPaging` / `backfillDue`, tested). Live scores still
+  need it running. Free 24/7 hosting not set up yet (best fit: Oracle Always
+  Free VM running backend + Postgres + built frontend).
 - 2026-11-21 — Tried and **rejected**: competition-level offsets ("top" = half
   of last 20 matches at tier S/A vs "low"). Prompted by pundits rating PVISION
   higher (83% of its matches are S/A; the Stage 1 teams rated above it built
@@ -233,6 +240,8 @@ _Last updated: 2026-11-16_
 
 ## Decisions & gotchas
 
+- **Part-time backend:** matches scheduled *and* played while it's off get no
+  prediction (they still land in history as results). Everything else catches up.
 - **Tier 1** = PandaScore `tournament.tier` in (`s`, `a`). `serie.tier` is always null.
 - **History picks** for matches before 2026-11-16 are *replays* (model re-run with
   only pre-match data), because the old refresh deleted the live predictions.

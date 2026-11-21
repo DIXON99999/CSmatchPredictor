@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
   h2hAdjust, H2H_MAX_WEIGHT, pairKey, modelProb, teamPopular, isTier1, shouldShow,
-  scoreOf, staleUpcomingIds, orientProbA, type H2HMap,
+  scoreOf, staleUpcomingIds, orientProbA, settleKeepPaging, backfillDue, SETTLE_MAX_PAGES, type H2HMap,
 } from './logic'
 import type { Ratings } from './elo'
 import type { PSMatch } from './pandascore'
@@ -147,5 +147,34 @@ describe('orientProbA', () => {
   test('no prediction → null', () => {
     expect(orientProbA(null, 10, 10)).toBeNull()
     expect(orientProbA(undefined, 10, 10)).toBeNull()
+  })
+})
+
+describe('catch-up after downtime', () => {
+  const now = new Date('2026-11-21T12:00:00Z')
+  const hoursAgo = (h: number) => new Date(now.getTime() - h * 3_600_000)
+  const iso = (h: number) => hoursAgo(h).toISOString()
+
+  test('always reads the minimum pages', () => {
+    expect(settleKeepPaging(0, iso(1), null)).toBe(true)
+    expect(settleKeepPaging(1, iso(1), hoursAgo(1))).toBe(true)
+  })
+  test('no previous settle → stop at the minimum', () => expect(settleKeepPaging(2, iso(5), null)).toBe(false))
+  test('keeps paging while the page still reaches the last settle (with 6h of overlap)', () => {
+    const last = hoursAgo(48) // backend was off for two days
+    expect(settleKeepPaging(2, iso(30), last)).toBe(true) // page ends 30h ago: not back far enough
+    expect(settleKeepPaging(5, iso(53), last)).toBe(true) // still inside the 6h overlap
+    expect(settleKeepPaging(6, iso(55), last)).toBe(false) // past last settle - 6h
+  })
+  test('ran 30 minutes ago → just the usual two pages', () =>
+    expect(settleKeepPaging(2, iso(10), hoursAgo(0.5))).toBe(false))
+  test('caps the pages read', () => expect(settleKeepPaging(SETTLE_MAX_PAGES, iso(1), hoursAgo(1000))).toBe(false))
+  test('missing scheduled time on the page → stop', () => expect(settleKeepPaging(2, null, hoursAgo(100))).toBe(false))
+
+  test('backfill due when never run or older than the interval', () => {
+    expect(backfillDue(null, 12, now)).toBe(true)
+    expect(backfillDue(hoursAgo(13), 12, now)).toBe(true)
+    expect(backfillDue(hoursAgo(12), 12, now)).toBe(true)
+    expect(backfillDue(hoursAgo(3), 12, now)).toBe(false)
   })
 })

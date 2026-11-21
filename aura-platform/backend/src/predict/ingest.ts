@@ -15,7 +15,7 @@ import { applyMatch, isLan, regionOffsets, type Ratings } from './elo.js'
 import { CURRENT_MODEL } from './model.js'
 import { canonicalMatch, TEAM_ALIASES } from './teamAliases.js'
 import {
-  pairKey, modelProb, recordH2H, isTier1, isLoggable, shouldShow, scoreOf, staleUpcomingIds, liveStateFrom, liveProbA, teamLogo,
+  pairKey, modelProb, recordH2H, isTier1, isLoggable, shouldShow, scoreOf, staleUpcomingIds, settleKeepPaging, backfillDue, liveStateFrom, liveProbA, teamLogo,
   toStageMatch, stageNeedsRefresh, type H2HMap, type StageMatch,
 } from './logic.js'
 
@@ -179,6 +179,24 @@ async function ensureTables() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`)
   await pool.query(`CREATE INDEX IF NOT EXISTS event_stages_serie_idx ON event_stages (serie_id)`)
+  // when each kind of run last succeeded, so a backend that was switched off
+  // can tell how much it missed (see logic.settleKeepPaging / backfillDue)
+  await pool.query(`CREATE TABLE IF NOT EXISTS ingest_state (key TEXT PRIMARY KEY, at TIMESTAMPTZ NOT NULL)`)
+}
+
+async function lastRun(key: 'settle' | 'backfill'): Promise<Date | null> {
+  const row = (await pool.query('SELECT at FROM ingest_state WHERE key=$1', [key])).rows[0]
+  return row ? new Date(row.at) : null
+}
+async function markRun(key: 'settle' | 'backfill', at: Date = new Date()) {
+  await pool.query(
+    `INSERT INTO ingest_state (key, at) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET at=EXCLUDED.at`, [key, at])
+}
+
+/** Is a full ratings rebuild due (never ran, or ran more than `hours` ago)? */
+export async function isBackfillDue(hours: number): Promise<boolean> {
+  await ensureTables()
+  return backfillDue(await lastRun('backfill'), hours)
 }
 
 const LOG_COLS = [
@@ -571,12 +589,15 @@ async function predictUpcoming(r: Ratings) {
   }
 }
 
-/** Settle finished matches from the last couple of result pages (cheap — no
- *  rating recompute; ratings refresh on the full backfill). Returns #settled. */
-export async function settleRecent(pages = 2): Promise<number> {
+/** Settle finished matches from recent result pages (cheap — no rating
+ *  recompute; ratings refresh on the full backfill). Reads `pages` pages, and
+ *  with `since` (the last successful settle) keeps paging back until it has
+ *  covered everything since then — so a backend that was off for a day or two
+ *  still grades every match it missed. Returns #settled. */
+export async function settleRecent(pages = 2, since: Date | null = null): Promise<number> {
   let settled = 0
   const fresh: unknown[][] = []
-  for (let p = 1; p <= pages; p++) {
+  for (let p = 1; ; p++) {
     const batch = await pastPage(p)
     for (const m of batch) {
       settled += await settleMatch(m)
@@ -584,6 +605,8 @@ export async function settleRecent(pages = 2): Promise<number> {
       if (isLoggable(m)) fresh.push(logRow(canonicalMatch(m))) // ratings catch up at the next backfill
     }
     if (batch.length < 100) break
+    if (!settleKeepPaging(p, batch[batch.length - 1]?.scheduled_at, since, pages)) break
+    if (p >= pages) console.log(`[settle] catching up — page ${p + 1}`)
     await sleep(1100)
   }
   if (fresh.length) await saveMatchLog(fresh)
@@ -616,8 +639,11 @@ export async function captureMaps(): Promise<number> {
 /** Full run: rebuild ratings + H2H from history, then predict + capture maps. */
 export async function runBackfill(): Promise<void> {
   await ensureTables()
+  const started = new Date()
   const r = await backfill()
   if (r.size === 0) throw new Error('backfill produced no ratings')
+  await markRun('backfill', started) // it settles everything in its history pages too
+  await markRun('settle', started)
   await predictUpcoming(r)
   await captureMaps()
 }
@@ -632,7 +658,9 @@ export async function runRefresh(): Promise<void> {
   // first run with an empty history table: pull a deeper slice so the
   // history page isn't empty until the next 12h backfill
   const hasHistory = (await pool.query('SELECT 1 FROM results LIMIT 1')).rowCount
-  await settleRecent(hasHistory ? 2 : 15)
+  const started = new Date()
+  await settleRecent(hasHistory ? 2 : 15, await lastRun('settle'))
+  await markRun('settle', started)
   await refreshBrackets().catch((e) => console.error('[brackets] refresh failed:', e))
   await captureMaps()
 }
