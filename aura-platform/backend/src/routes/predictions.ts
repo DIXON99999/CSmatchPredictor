@@ -373,7 +373,7 @@ app.get('/events/:serieId/bracket', async (c) => {
     .flatMap((r) => (r.matches || []).flatMap((m: any) => (m.teams || []).map((t: any) => Number(t.id)))))]
   return c.json({
     serieId: String(serieId), league: rows[0].league, serie: rows[0].serie,
-    stages: rows.map(stageOut), probs, odds: await pairOdds(swissIds),
+    stages: rows.map(stageOut), probs, odds: await pairOdds(swissIds), model: CURRENT_MODEL.version,
   })
 })
 

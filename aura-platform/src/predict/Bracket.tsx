@@ -427,7 +427,7 @@ export default function BracketPage() {
           ? <p className="py-10 text-sm text-neutral-500">{stage.name}: matches haven't been drawn yet.</p>
           : stage.hasBracket
             ? <BracketView key={stage.tournamentId} stage={stage} isLast={idx === data.stages.length - 1} probs={data.probs} />
-            : <SwissBracket key={stage.tournamentId} stage={stage} probs={data.probs} odds={data.odds} serieId={data.serieId} />}
+            : <SwissBracket key={stage.tournamentId} stage={stage} probs={data.probs} odds={data.odds} model={data.model} serieId={data.serieId} />}
       </div>
       {stage.hasBracket && (
         <p className="mt-6 text-[11px] text-neutral-600">

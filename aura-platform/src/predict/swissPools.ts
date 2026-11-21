@@ -88,7 +88,7 @@ export function pairPool(ids: number[], buchholz: (id: number) => number, seed: 
 }
 
 /** The stage with real results plus the user's picks (`winners`: match key → team id). */
-export function swissState(matches: StageMatch[], winners: Record<string, number> = {}): SwissState {
+export function swissState(matches: StageMatch[], winners: Record<string, number> = {}, seedOrder?: number[]): SwissState {
   const teams = new Map<number, BTeam>()
   for (const m of matches) for (const t of m.teams) teams.set(t.id, t)
 
@@ -102,7 +102,8 @@ export function swissState(matches: StageMatch[], winners: Record<string, number
   // seeds from the round-1 draw (Majors pair seed i with seed i+8 in round 1)
   const r1 = (byRound.get(1) || []).filter((m) => m.teams.length === 2)
   const seeds = new Map<number, number>()
-  r1.forEach((m, i) => { seeds.set(m.teams[0].id, i); seeds.set(m.teams[1].id, i + r1.length) })
+  if (seedOrder?.length) seedOrder.forEach((id, i) => seeds.set(id, i)) // real seeding (1 = first)
+  else r1.forEach((m, i) => { seeds.set(m.teams[0].id, i); seeds.set(m.teams[1].id, i + r1.length) })
   const canSimulate = r1.length === POOL_MATCHES['0-0'] // full field known
 
   const records = new Map<number, Rec>()

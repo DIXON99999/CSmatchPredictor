@@ -52,8 +52,8 @@ const GRADE_RING: Record<Grade, string> = {
 const CIRCLE = 52
 const MODEL_RUNS = 2000
 
-export default function SwissBracket({ stage, probs, odds, serieId }: {
-  stage: BracketStage; probs: EventBracket['probs']; odds?: PairOdds; serieId: string
+export default function SwissBracket({ stage, probs, odds, model, serieId }: {
+  stage: BracketStage; probs: EventBracket['probs']; odds?: PairOdds; model?: string; serieId: string
 }) {
   const teamIds = useMemo(() => [...new Set(stage.matches.flatMap((m) => m.teams.map((t) => t.id)))], [stage.matches])
   const teamById = useMemo(() => new Map(stage.matches.flatMap((m) => m.teams).map((t) => [t.id, t])), [stage.matches])
@@ -279,7 +279,7 @@ export default function SwissBracket({ stage, probs, odds, serieId }: {
               </thead>
               <tbody>
                 {compareRow('you', 'You', picks, count < PICK_COUNT ? `${count}/10 picked` : undefined)}
-                {modelPicks && compareRow('model', <>Model <span className="font-normal text-neutral-500">· elo-v3</span></>, modelPicks,
+                {modelPicks && compareRow('model', <>Model{model && <span className="font-normal text-neutral-500"> · {model}</span>}</>, modelPicks,
                   `${MODEL_RUNS.toLocaleString()} simulated stages, before any results`, true)}
                 {outside.map((o, i) => compareRow(`o${i}`, o.who, o.picks,
                   <>{o.source}{o.unknown.length ? <span className="text-amber-400"> · unmatched: {o.unknown.join(', ')}</span> : null}</>))}
@@ -385,8 +385,9 @@ export default function SwissBracket({ stage, probs, odds, serieId }: {
       </div>
 
       <p className="mt-3 text-[11px] text-neutral-600">
-        Violet = your simulated picks; dashed "sim" matches are projected pairings (top Buchholz vs bottom in each pool, no rematches,
-        close to but not exactly Valve's draw). Real results and real draws replace them as they happen. Pick'em uses the official
+        Violet = your simulated picks; dashed "sim" matches are projected pairings (top Buchholz vs bottom in each pool, no rematches).
+        The official seeds aren't known, so a projected round can differ from Valve's real draw, round 2 especially.
+        Real results and real draws replace them as they happen. Pick'em uses the official
         format (2 at 3–0, 6 advancing, 2 at 0–3; an advance pick counts at 3–1 or 3–2) and is saved in this browser only.
         Percentages are the model's odds for that match.
       </p>

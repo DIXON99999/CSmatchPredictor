@@ -122,6 +122,8 @@ export interface EventBracket {
   probs: Record<string, Record<string, number>>
   /** Swiss stages: P(row team beats column team) as [Bo1, Bo3] for every pairing */
   odds?: Record<string, Record<string, [number, number]>>
+  /** model version behind `probs` / `odds` */
+  model?: string
 }
 export interface BracketEvent {
   serieId: string; league: string | null; serie: string | null
