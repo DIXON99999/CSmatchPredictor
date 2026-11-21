@@ -14,7 +14,8 @@ _Last updated: 2026-11-16_
   playoff stage badges, all times in Melbourne time, match detail pages,
   live matches (map score + live odds, 60s poll), bracket pages with an
   animated replay of the latest results.
-- **Model:** `elo-v3` (live since 2026-11-16) = v2 map-Elo + head-to-head, plus
+- **Model:** `elo-v4` (live since 2026-11-21: v3 + region strength offsets;
+  CONFIRM 64.7%, log-loss 0.6323). Previously `elo-v3` (live since 2026-11-16) = v2 map-Elo + head-to-head, plus
   provisional K (a team's first 10 matches move its rating 2.5× faster).
   Backtest (last 3,674 matches, never used for tuning): **64.2%** (v2 63.0%),
   tier-1 64.1% (v2 62.0%), Brier 0.2226 (v2 0.2243). Registry: `backend/src/predict/model.ts`.
@@ -87,8 +88,7 @@ _Last updated: 2026-11-16_
       scheduled (gold ring), else the next match — the only place with a
       countdown (a countdown everywhere was tried and reverted; the user
       prefers Melbourne times on cards).
-- [x] Upset watch: among matches with a clear favourite (≥ 60%), the underdog
-      with the best chance (`spotlight.ts`, tested).
+- [x] ~~Upset watch~~ — removed 2026-11-21 at the user's request.
 - [x] Dark-mode team logos (`logic.teamLogo` prefers `dark_mode_image_url`;
       63 of ~220 teams have one, incl. Spirit, NIP, FaZe, 100 Thieves).
 - Gotcha: `Featured.tsx` + `featured.ts` clash on Windows (case-insensitive) —
@@ -134,6 +134,76 @@ _Last updated: 2026-11-16_
 
 ## Done
 
+- 2026-11-21 — **Predictor v4 (`elo-v4`) = v3 + region strength offsets.**
+  Non-European teams were overrated vs European ones (held-out: model ~43%,
+  actual ~31%; NA −20 pts, SA −13). Each team belongs to the region it plays
+  in most (tournament region, WEU+EEU = EU); one offset per region, learned
+  only from cross-region maps (k = 2, tuned on TUNE). CONFIRM: log-loss
+  0.6349 → 0.6323, Brier 0.2226 → 0.2214, acc 64.2% → 64.7%; tier-1 log-loss
+  0.6454 → 0.6449. Cross-region gap −11.4 → −1.8 pts. Stored as
+  `team_ratings.region` / `region_off` (snapshot at backfill); match page
+  "Ratings" step says "incl. region strength". Analysis: `regionCheck.ts`,
+  tuning: `regionTune.ts`. Asia now slightly under-rated (+9, n=43, noise).
+
+- 2026-11-21 — Renamed teams keep their history: PandaScore re-created
+  PARIVISION → PVISION, BC.Game → GOSH, 1WIN → THE ONE under new ids (betting-
+  sponsor rules at the Singapore Major), so the model rated them as new 1500
+  teams. `teamAliases.ts` maps old → new id; backfill rewrites old matches
+  (`canonicalMatch`) for ratings, H2H and match_log (settling keeps raw ids so
+  old predictions grade unchanged). Ingest now warns about tier-1 teams with
+  no history — add them to `TEAM_ALIASES`. Needs a full backfill to apply.
+
+- 2026-11-21 — "Model's prediction" button on the Swiss Pick'em: plays the
+  stage 2,000× (`swissOdds.simulateChances`, seeded RNG, from the pre-stage
+  state so later results never leak in; Bo1 normally, Bo3 for 2-win/2-loss
+  matches) with the model's odds for every pairing — new `odds` matrix on
+  `/events/:id/bracket` (`pairOdds`, same `modelProb` as everywhere). Picks =
+  exact max of expected correct (`picksFromChances`, all 3–0 × 0–3 pairs).
+  Comparison table: You / Model / other people (`pickemPredictions.ts`,
+  hand-transcribed, names matched to stage teams, unmatched flagged), "N/10
+  same as model" before results, ✓/✗ after; per-team chances table.
+  E2E: scratchpad `compare-e2e.ts`. 204 tests.
+
+- 2026-11-21 — Swiss bracket is now a **simulator**: click the team you think
+  wins each unplayed match (again to undo); once a round is fully decided the
+  next one is paired (`swissPools.swissState`: per record pool, top Buchholz vs
+  bottom, seed tie-break, backtracking so no rematches — an approximation of
+  Valve's draw; dashed "sim" rows). Real results / real draws always override.
+  The Pick'em = the sim's 3–0, 3–1+3–2, 0–3 finishers, saved while the stage
+  hasn't started and frozen after (you can keep simulating; picks don't change).
+  Drag-and-drop removed. localStorage `csodds.swisssim.<stage>` +
+  `csodds.pickem.<stage>`. Also: page-wide ← Back (App.tsx; history back, or
+  home when opened directly), whole event card opens the event, match page
+  shows the centred time block (violet `TimeChip` removed). E2E: scratchpad
+  `sim-e2e.ts`. 196 tests.
+
+- 2026-11-21 — Swiss stages are now a real Swiss bracket with Pick'em built in
+  (`SwissBracket.tsx`; pools from `swissPools.ts`, rules in `pickemRules.ts`).
+  Columns Round 1–5 + Result: 0–0 → 1–0/0–1 → 2–0/1–1/0–2 → 3–0, 2–1, 1–2, 0–3
+  → 3–1, 2–2, 1–3 → 3–2, 2–3. Teams are logo circles with names under; pools
+  fill as rounds are drawn / results land (pop-in animation). Pick'em: drag a
+  logo (mouse/touch, edge auto-scroll) or tap then tap a slot into 3–0 (2),
+  3–1 (3), 3–2 (3), 0–3 (2) — the 6 advance picks are split across 3–1/3–2
+  but grade as "advance" (official rules). Picked teams get a 3–0 / ADV / 0–3
+  badge everywhere in the bracket. localStorage per stage; locks at first
+  match; then ✓/✗ + record per pick, plus an "Actual" row in each box.
+  Replaced the old Swiss record grid + its replay (`swissLayout` removed).
+  Gotcha: team logos are <img> — native image drag cancelled pointer drags
+  (`onDragStart` preventDefault). E2E: scratchpad `swiss-e2e.ts` (real data +
+  API response rewritten to simulate mid-stage and finished stages).
+  ⚠ Check with real Stage 1 results from 24 Nov. 190 tests.
+
+- 2026-11-21 — Relative days everywhere ("In 3 days", "5 days ago") instead of
+  bare weekdays, which were ambiguous past vs future (`time.relativeDay`,
+  `dayHeading`, `dayDateClock`; full date in hover tooltips). 176 tests.
+- 2026-11-21 — Removed the upset-watch card and visible Elo numbers on match
+  cards / match page header (rank still shown; "why this prediction" and the
+  rating trend chart keep their ratings). 174 tests.
+- 2026-11-21 — Match + History cards restyled like the featured "Next up"
+  card: logos stacked over names, time block in the middle ("IN 3 DAYS /
+  3:00 pm / Tue 24 Nov · AEDT", `MatchTime` in `ui.tsx`); live cards show the
+  map score there instead. Match page header keeps the violet `TimeChip`.
+  ⚠ Live card layout not yet seen with a real live match.
 - 2026-11-16 — Bracket visualiser: `event_stages`, bracket + Swiss layouts,
   replay animation of the latest results. 175 tests.
 - 2026-11-16 — Upcoming-match polish: featured match + countdown, upset watch,
@@ -162,6 +232,9 @@ _Last updated: 2026-11-16_
   add a note before going public.
 - **Table names:** prediction tables are `predictions`, `team_ratings`, `h2h`,
   `results`, `tier1_events`. Don't use `events` — the legacy app owns it.
+- **Renamed teams:** PandaScore sometimes re-creates a renamed team under a new
+  id (no history → rated 1500). Watch for the ingest warning and add the pair to
+  `backend/src/predict/teamAliases.ts`, then run a full backfill.
 - **Times:** always via `src/predict/time.ts` (Australia/Melbourne, DST-aware).
 - **Organizer logos** live in `public/orgs/` (from Liquipedia); themes are the
   `ORGS` list in `src/predict/ui.tsx`.

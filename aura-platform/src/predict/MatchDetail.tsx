@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { getMatch, eventName, type MatchDetail as Detail, type TeamDetail, type RecentMatch } from './api'
-import { TeamLogo, Spinner, ThemedCard, LiveBadge, MapPips } from './ui'
+import { TeamLogo, Spinner, ThemedCard, LiveBadge, MapPips, MatchTime } from './ui'
 import { usePoll } from './usePoll'
 import { FlipCard, Burst } from './Celebrate'
-import { dayAndClock, shortDate } from './time'
+import { relativeDay, shortDate } from './time'
 
 const pct = (x: number) => `${Math.round(x * 100)}%`
 // Team colours: same hues as the probability bars, one step darker so lines
@@ -45,7 +45,7 @@ function Hero({ d }: { d: Detail }) {
           {t?.name ?? 'TBD'}
         </div>
         <div className="text-xs text-neutral-500">
-          {t?.rank ? `#${t.rank} · ` : ''}{t?.elo != null ? `Elo ${t.elo}` : t ? 'Unrated' : ' '}
+          {t?.rank ? `Rank #${t.rank}` : ' '}
         </div>
         <div className={`font-display text-4xl font-bold tabular-nums ${
           finished ? (won ? 'text-white' : 'text-neutral-500') : fav ? (side === 'a' ? 'text-emerald-400' : 'text-sky-400') : 'text-neutral-500'
@@ -60,7 +60,7 @@ function Hero({ d }: { d: Detail }) {
       league={d.league}
       event={`${eventName(d.league, d.serie)}${d.bo ? ` · BO${d.bo}` : ''}`}
       matchName={d.name}
-      right={live ? <LiveBadge /> : d.scheduledAt ? dayAndClock(d.scheduledAt) : null}
+      right={live ? <LiveBadge /> : finished ? <span className="font-bold text-neutral-300">FINAL</span> : null}
       tone={d.correct == null ? 'neutral' : d.correct ? 'good' : 'bad'}
       bodyClassName="p-5"
     >
@@ -75,7 +75,9 @@ function Hero({ d }: { d: Detail }) {
             <div className="text-[10px] uppercase tracking-wider text-neutral-500">maps</div>
           </div>
         ) : (
-          <div className="pt-7 font-display text-sm font-medium text-neutral-600">{finished ? 'FINAL' : 'VS'}</div>
+          <div className="pt-6">
+            {d.scheduledAt ? <MatchTime iso={d.scheduledAt} big /> : <div className="pt-1 font-display text-sm font-medium text-neutral-600">VS</div>}
+          </div>
         )}
         <Side t={d.teamB} side="b" />
       </div>
@@ -141,7 +143,12 @@ function Why({ d }: { d: Detail }) {
     {
       label: 'Ratings',
       value: `${Math.round(e.eloA)} – ${Math.round(e.eloB)}`,
-      note: Math.abs(e.gap) < 1 ? 'Dead even' : `${e.gap > 0 ? a.name : b.name} +${Math.round(Math.abs(e.gap))} pts`,
+      note: (Math.abs(e.gap) < 1 ? 'Dead even' : `${e.gap > 0 ? a.name : b.name} +${Math.round(Math.abs(e.gap))} pts`)
+        + (e.region && (Math.round(e.region.adjA) || Math.round(e.region.adjB))
+          ? ` · incl. region strength (${[[e.region.a, e.region.adjA], [e.region.b, e.region.adjB]]
+              .filter((x, i, all) => x[0] && all.findIndex((y) => y[0] === x[0]) === i)
+              .map(([reg, adj]) => `${reg} ${Number(adj) >= 0 ? '+' : '−'}${Math.abs(Math.round(Number(adj)))}`).join(', ')})`
+          : ''),
     },
     { label: 'One map', value: pct(f(e.mapProbA)), note: `${fav.name} to win a single map` },
     {
@@ -343,7 +350,7 @@ function ResultLine({ r }: { r: RecentMatch }) {
       <TeamLogo name={r.opponent.name} logo={r.opponent.logo} size={20} />
       <span className="min-w-0 flex-1 truncate text-neutral-200">{r.opponent.name}</span>
       <Score r={r} />
-      <span className="hidden w-16 shrink-0 text-right text-[11px] text-neutral-500 sm:block">{shortDate(r.playedAt)}</span>
+      <span className="hidden w-20 shrink-0 text-right text-[11px] text-neutral-500 sm:block" title={r.playedAt ? shortDate(r.playedAt) : undefined}>{r.playedAt ? relativeDay(r.playedAt) : ''}</span>
     </Link>
   )
 }
@@ -385,7 +392,7 @@ function HeadToHead({ d }: { d: Detail }) {
           <div className="-mx-2">
             {h.meetings.map((m) => (
               <Link key={m.matchId} to={`/match/${m.matchId}`} className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm hover:bg-white/[0.05]">
-                <span className="w-16 shrink-0 text-[11px] text-neutral-500">{shortDate(m.playedAt)}</span>
+                <span className="w-20 shrink-0 text-[11px] text-neutral-500" title={m.playedAt ? shortDate(m.playedAt) : undefined}>{m.playedAt ? relativeDay(m.playedAt) : ''}</span>
                 <span className="min-w-0 flex-1 truncate text-neutral-200">{m.won ? a.name : b.name} won</span>
                 <Score r={m} />
                 <span className="hidden max-w-[40%] truncate text-right text-[11px] text-neutral-500 sm:block">{m.event}</span>
@@ -401,7 +408,6 @@ function HeadToHead({ d }: { d: Detail }) {
 // ── Page ─────────────────────────────────────────────────────────────────────
 export default function MatchDetail() {
   const { id } = useParams()
-  const navigate = useNavigate()
   const [d, setD] = useState<Detail | null>(null)
   const [err, setErr] = useState<string | null>(null)
 
@@ -421,10 +427,9 @@ export default function MatchDetail() {
     }).catch(() => {})
   })
 
+  // (the page-wide Back button lives in App)
   const back = (
-    <div className="mb-4 flex items-center justify-between gap-3 text-sm">
-      <button onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/'))}
-        className="text-neutral-400 hover:text-white">← Back</button>
+    <div className="mb-4 flex items-center justify-end gap-3 text-sm empty:hidden">
       {d?.bracket && (
         <Link to={`/event/${d.bracket.serieId}?stage=${d.bracket.tournamentId}`}
           className="rounded-lg bg-white/5 px-3 py-1.5 font-medium text-neutral-300 hover:bg-white/10 hover:text-white">View bracket →</Link>

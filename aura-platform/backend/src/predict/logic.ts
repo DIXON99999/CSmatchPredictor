@@ -1,7 +1,7 @@
 // Pure prediction/ingest decisions — no database, no network, no env — so they
 // can be unit tested directly. ingest.ts and the routes call into these.
 import type { PSMatch } from './pandascore.js'
-import { predict, expected, matchProbFromMap, V2_CONFIG, type ModelConfig, type Ratings } from './elo.js'
+import { predict, expected, matchProbFromMap, regionAdj, V2_CONFIG, type ModelConfig, type Ratings } from './elo.js'
 
 /** Matches the model can learn from: decisive, two real teams. */
 export function isScorable(m: PSMatch): boolean {
@@ -154,6 +154,8 @@ export interface Explanation {
   provisional: { a: boolean; b: boolean }
   gamesA: number
   gamesB: number
+  /** region strength already included in eloA / eloB (elo-v4); null when off or unknown */
+  region: { a: string | null; b: string | null; adjA: number; adjB: number } | null
 }
 
 /** Step-by-step breakdown of modelProb for the match page. Built from the same
@@ -181,6 +183,10 @@ export function explainPrediction(r: Ratings, h2h: H2HMap, m: PSMatch, cfg: Mode
     provisional: { a: p.teamA.games < provGames, b: p.teamB.games < provGames },
     gamesA: p.teamA.games,
     gamesB: p.teamB.games,
+    region: cfg.region ? (() => {
+      const ra = r.get(p.teamA.id), rb = r.get(p.teamB.id)
+      return { a: ra?.region ?? null, b: rb?.region ?? null, adjA: ra ? regionAdj(r, ra, cfg) : 0, adjB: rb ? regionAdj(r, rb, cfg) : 0 }
+    })() : null,
   }
 }
 

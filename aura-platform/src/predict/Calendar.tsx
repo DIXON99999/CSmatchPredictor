@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import type { Prediction, TourEvent } from './api'
 import { eventName } from './api'
 import { TeamLogo, orgTheme } from './ui'
-import { TZ, dayLabel, melbourneDay } from './time'
+import { TZ, dayHeading, melbourneDay } from './time'
 
 // Calendar maths runs on Melbourne day keys ("2026-11-24"), treated as plain
 // calendar dates (UTC midnight) so weekday/offset arithmetic is timezone-free.
@@ -151,7 +151,7 @@ export default function CalendarView({ matches, events, renderCard }: {
 
       <section className="mt-6">
         <h2 className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-neutral-500">
-          {dayLabel(middayOf(selected), true)}
+          {dayHeading(middayOf(selected))}
           <span className="text-neutral-600"> · {dayMatches.length} match{dayMatches.length === 1 ? '' : 'es'}</span>
         </h2>
         {dayMatches.length === 0 ? (

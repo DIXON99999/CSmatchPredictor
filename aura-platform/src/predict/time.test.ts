@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { clock, dayLabel, melbourneDay, shortDate, timeUntil, tzAbbr } from './time'
+import { clock, dayHeading, daysFromToday, melbourneDay, relativeDay, shortDate, timeUntil, tzAbbr } from './time'
 
 // These must hold no matter what timezone the machine (or CI runner) is in.
 
@@ -33,28 +33,31 @@ describe('melbourneDay', () => {
   test('null-safe', () => expect(melbourneDay(null)).toBe('unknown'))
 })
 
-describe('dayLabel', () => {
-  // midday Melbourne on a day `n` days from today
-  const dayFromToday = (n: number) => {
-    const today = melbourneDay(new Date().toISOString())
-    const d = new Date(`${today}T02:00:00Z`)
-    d.setUTCDate(d.getUTCDate() + n)
-    return d.toISOString()
-  }
+describe('relative days', () => {
+  // "now" = Sat 21 Nov 2026, 10:00 am AEDT
+  const now = new Date('2026-11-20T23:00:00Z')
 
-  test('relative names', () => {
-    expect(dayLabel(dayFromToday(0))).toBe('Today')
-    expect(dayLabel(dayFromToday(1))).toBe('Tomorrow')
-    expect(dayLabel(dayFromToday(-1))).toBe('Yesterday')
+  test('counts Melbourne calendar days, not 24h blocks', () => {
+    // 11:30 pm AEDT the same day is still today; 12:30 am the next day is tomorrow
+    expect(daysFromToday('2026-11-21T12:30:00Z', now)).toBe(0)
+    expect(daysFromToday('2026-11-21T13:30:00Z', now)).toBe(1)
+    // late evening UTC on the 15th = 16th in Melbourne → 5 days ago
+    expect(daysFromToday('2026-11-15T13:30:00Z', now)).toBe(-5)
   })
 
-  test('within a week: weekday only; withDate adds the date', () => {
-    expect(dayLabel(dayFromToday(3))).toMatch(/^[A-Z][a-z]{2}$/)
-    expect(dayLabel(dayFromToday(3), true)).toMatch(/^[A-Z][a-z]{2}, \d{1,2} [A-Z][a-z]{2}$/)
+  test('labels say past vs future plainly', () => {
+    expect(relativeDay('2026-11-21T04:00:00Z', now)).toBe('Today')
+    expect(relativeDay('2026-11-22T04:00:00Z', now)).toBe('Tomorrow')
+    expect(relativeDay('2026-11-20T04:00:00Z', now)).toBe('Yesterday')
+    expect(relativeDay('2026-11-24T04:00:00Z', now)).toBe('In 3 days')
+    expect(relativeDay('2026-11-16T04:00:00Z', now)).toBe('5 days ago')
+    expect(relativeDay('2026-12-13T04:00:00Z', now)).toBe('In 3 weeks')
+    expect(relativeDay('2026-08-21T04:00:00Z', now)).toBe('3 months ago')
   })
 
-  test('far away: always includes the date', () => {
-    expect(dayLabel(dayFromToday(20))).toMatch(/\d{1,2} [A-Z][a-z]{2}$/)
+  test('day heading = relative + Melbourne date', () => {
+    expect(dayHeading('2026-11-16T04:00:00Z', now)).toMatch(/^5 days ago · Mon,? 16 Nov$/)
+    expect(dayHeading('2026-11-21T04:00:00Z', now)).toMatch(/^Today · Sat,? 21 Nov$/)
   })
 })
 

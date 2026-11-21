@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, NavLink, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import Upcoming from './predict/Upcoming'
 import History from './predict/History'
 import MatchDetail from './predict/MatchDetail'
@@ -10,6 +10,23 @@ const tabs = [
   { to: '/history', label: 'History', end: false },
   { to: '/accuracy', label: 'Accuracy', end: false },
 ]
+
+/** "← Back": one page back in the browser history; home if this page was
+ *  opened directly (nothing to go back to). Hidden on the home page. */
+function BackButton() {
+  const loc = useLocation()
+  const navigate = useNavigate()
+  if (loc.pathname === '/') return null
+  return (
+    <button
+      type="button"
+      onClick={() => (loc.key !== 'default' ? navigate(-1) : navigate('/'))}
+      className="mb-4 inline-flex items-center gap-1.5 rounded-lg bg-white/5 px-3 py-1.5 text-xs font-medium text-neutral-300 transition-colors hover:bg-white/10 hover:text-white"
+    >
+      <span aria-hidden>←</span> Back
+    </button>
+  )
+}
 
 function App() {
   return (
@@ -54,6 +71,7 @@ function App() {
         </header>
 
         <main className="mx-auto max-w-4xl px-4 py-7">
+          <BackButton />
           <Routes>
             <Route path="/" element={<Upcoming />} />
             <Route path="/history" element={<History />} />

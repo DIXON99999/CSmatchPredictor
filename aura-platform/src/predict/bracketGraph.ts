@@ -180,53 +180,6 @@ export function bracketMoves(layout: BracketLayout): Move[] {
   return moves.sort((a, b) => a.at - b.at)
 }
 
-// ---- Swiss / no-bracket stages: teams grouped by record after each round ----
-
-export const SWISS_WINS = 3 // CS Majors: three wins advance, three losses eliminate
-export interface Pool { wins: number; losses: number; slots: Slot[] }
-export interface SwissColumn { label: string; pools: Pool[] }
-export interface SwissLayout { columns: SwissColumn[]; moves: Move[] }
-
-export function swissLayout(matches: StageMatch[], stageTeams: BTeam[]): SwissLayout {
-  const teams = new Map<number, BTeam>()
-  for (const t of stageTeams) teams.set(t.id, t)
-  for (const m of matches) for (const t of m.teams) if (!teams.has(t.id)) teams.set(t.id, t)
-
-  const rec = new Map<number, { w: number; l: number }>([...teams.keys()].map((id) => [id, { w: 0, l: 0 }]))
-  // records[r] = team ids with their record after r matches
-  const at = new Map<number, Map<number, { w: number; l: number }>>([[0, new Map([...rec].map(([id, r]) => [id, { ...r }]))]])
-  const moves: Move[] = []
-  const done = matches.filter((m) => isDone(m) && m.teams.length === 2).sort((a, b) => endTime(a) - endTime(b))
-  for (const m of done) {
-    const [win, lose] = m.winnerId === m.teams[0].id ? [m.teams[0], m.teams[1]] : [m.teams[1], m.teams[0]]
-    const rw = rec.get(win.id)!, rl = rec.get(lose.id)!
-    const nw = rw.w + rw.l, nl = rl.w + rl.l
-    moves.push({
-      matchId: m.id, at: endTime(m),
-      winner: { team: win, from: `sw:${nw}:${win.id}`, to: `sw:${nw + 1}:${win.id}` },
-      loser: { team: lose, from: `sw:${nl}:${lose.id}`, to: `sw:${nl + 1}:${lose.id}` },
-    })
-    rw.w++; rl.l++
-    for (const [id, r, n] of [[win.id, rw, nw + 1], [lose.id, rl, nl + 1]] as const) {
-      if (!at.has(n)) at.set(n, new Map())
-      at.get(n)!.set(id, { ...r })
-    }
-  }
-
-  const columns: SwissColumn[] = [...at.keys()].sort((a, b) => a - b).map((r) => {
-    const pools = new Map<string, Pool>()
-    for (const [id, x] of at.get(r)!) {
-      const k = `${x.w}-${x.l}`
-      if (!pools.has(k)) pools.set(k, { wins: x.w, losses: x.l, slots: [] })
-      pools.get(k)!.slots.push({ key: `sw:${r}:${id}`, team: teams.get(id)!, from: null })
-    }
-    const list = [...pools.values()].sort((a, b) => b.wins - a.wins)
-    for (const p of list) p.slots.sort((a, b) => a.team!.name.localeCompare(b.team!.name))
-    return { label: r === 0 ? 'Start' : `Round ${r}`, pools: list }
-  })
-  return { columns, moves }
-}
-
 // ---- What to replay on open ----
 
 /** Results to animate when the page opens, oldest first: on a first visit the

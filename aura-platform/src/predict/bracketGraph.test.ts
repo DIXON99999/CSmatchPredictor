@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import {
-  layoutBracket, bracketMoves, swissLayout, pickReplay, batchMoves, defaultStage, roundLabel,
+  layoutBracket, bracketMoves, pickReplay, batchMoves, defaultStage, roundLabel,
   type StageMatch, type BTeam, type Move,
 } from './bracketGraph'
 
@@ -114,32 +114,6 @@ describe('third place match', () => {
   })
 })
 
-describe('swissLayout', () => {
-  const teams = [1, 2, 3, 4].map(T)
-  const ms = [
-    M(1, 'a', [], [1, 2], 1), M(2, 'b', [], [3, 4], 4),
-    M(3, 'c', [], [1, 4], 1), M(4, 'd', [], [2, 3], 3),
-    M(5, 'e', [], [4, 3]), // round 3 not played
-  ]
-  const sw = swissLayout(ms, teams)
-  test('a column per round, pools by record (best first)', () => {
-    expect(sw.columns.map((c) => c.label)).toEqual(['Start', 'Round 1', 'Round 2'])
-    expect(sw.columns[0].pools.map((p) => `${p.wins}-${p.losses}`)).toEqual(['0-0'])
-    expect(sw.columns[2].pools.map((p) => `${p.wins}-${p.losses}:${p.slots.map((s) => s.team!.id).join(',')}`))
-      .toEqual(['2-0:1', '1-1:3,4', '0-2:2'])
-  })
-  test('moves go from a team chip in one round to the next', () => {
-    expect(sw.moves).toHaveLength(4)
-    expect(sw.moves[2].winner).toEqual({ team: T(1), from: 'sw:1:1', to: 'sw:2:1' })
-    expect(sw.moves[2].loser).toEqual({ team: T(4), from: 'sw:1:4', to: 'sw:2:4' })
-  })
-  test('before any result: everyone at 0-0', () => {
-    const fresh = swissLayout([M(9, 'x', [], [1, 2])], teams)
-    expect(fresh.columns).toHaveLength(1)
-    expect(fresh.columns[0].pools[0].slots).toHaveLength(4)
-  })
-})
-
 describe('pickReplay', () => {
   const now = Date.parse('2026-11-16T12:00:00Z')
   const mv = (hoursAgo: number): Move => ({
@@ -165,14 +139,6 @@ describe('batchMoves', () => {
     const rounds = batchMoves(bracketMoves(layoutBracket(iemGroup(), false)))
     expect(rounds[0].map((m) => m.matchId).sort()).toEqual([1, 2, 3, 4])
     expect(rounds.findIndex((r) => r.some((m) => m.matchId === 21))).toBeGreaterThan(0)
-  })
-  test('Swiss: one batch per round', () => {
-    const teams = [1, 2, 3, 4].map(T)
-    const sw = swissLayout([
-      M(101, 'a', [], [1, 2], 1), M(102, 'b', [], [3, 4], 4),
-      M(103, 'c', [], [1, 4], 1), M(104, 'd', [], [2, 3], 3),
-    ], teams)
-    expect(batchMoves(sw.moves).map((r) => r.length)).toEqual([2, 2])
   })
 })
 

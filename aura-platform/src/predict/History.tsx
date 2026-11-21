@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getHistory, getBrackets, eventName, type BracketEvent, type HistoryRow, type TierFilter } from './api'
-import { TeamLogo, Spinner, ErrorNote, ThemedCard, Segmented, CardLink } from './ui'
-import { clock, dayLabel, melbourneDay } from './time'
+import { TeamLogo, Spinner, ErrorNote, ThemedCard, Segmented, CardLink, MatchTime } from './ui'
+import { dayHeading, melbourneDay } from './time'
 import { currentStreak, windowRecord } from './streaks'
 
 const FILTERS: { value: TierFilter | undefined; label: string }[] = [
@@ -15,11 +15,11 @@ const FILTERS: { value: TierFilter | undefined; label: string }[] = [
 function ResultRow({ m }: { m: HistoryRow }) {
   const aWon = m.winnerId === m.teamA.id
   // same layout as the upcoming match cards, with the final score in place of the %
-  const Side = ({ team, won, align }: { team: HistoryRow['teamA']; won: boolean; align: 'left' | 'right' }) => (
-    <div className={`flex min-w-0 flex-1 items-center gap-3 ${align === 'right' ? 'flex-row-reverse text-right' : ''}`}>
-      <TeamLogo name={team.name} logo={team.logo} />
-      <div className="min-w-0">
-        <div className={`truncate font-display font-semibold ${won ? 'text-white' : 'text-neutral-400'}`}>{team.name}</div>
+  const Side = ({ team, won }: { team: HistoryRow['teamA']; won: boolean }) => (
+    <div className="flex min-w-0 flex-1 flex-col items-center gap-1.5 text-center">
+      <TeamLogo name={team.name} logo={team.logo} size={48} />
+      <div className="flex min-w-0 max-w-full flex-col items-center">
+        <div className={`max-w-full truncate font-display font-semibold ${won ? 'text-white' : 'text-neutral-400'}`}>{team.name}</div>
         <div className={`font-display text-2xl font-bold tabular-nums ${won ? 'text-white' : 'text-neutral-500'}`}>
           {team.score ?? '–'}
         </div>
@@ -35,14 +35,14 @@ function ResultRow({ m }: { m: HistoryRow }) {
       tone={m.correct == null ? 'neutral' : m.correct ? 'good' : 'bad'}
       right={<>
         {m.forfeit && <span className="text-neutral-500">Forfeit</span>}
-        {m.finishedAt && <span>{clock(m.finishedAt)}</span>}
+        
       </>}
       bodyClassName="p-4"
     >
       <div className="flex items-center gap-2">
-        <Side team={m.teamA} won={aWon} align="left" />
-        <span className="font-display text-xs font-medium text-neutral-600">VS</span>
-        <Side team={m.teamB} won={!aWon} align="right" />
+        <Side team={m.teamA} won={aWon} />
+        {m.finishedAt ? <MatchTime iso={m.finishedAt} /> : <span className="font-display text-xs font-medium text-neutral-600">VS</span>}
+        <Side team={m.teamB} won={!aWon} />
       </div>
       {m.probA != null && (
         // pre-match split, same colours as the upcoming cards
@@ -78,7 +78,7 @@ export default function History() {
     for (const m of data || []) {
       const key = melbourneDay(m.finishedAt)
       if (out.at(-1)?.key === key) out.at(-1)!.rows.push(m)
-      else out.push({ key, day: m.finishedAt ? dayLabel(m.finishedAt, true) : 'Unknown date', rows: [m] })
+      else out.push({ key, day: m.finishedAt ? dayHeading(m.finishedAt) : 'Unknown date', rows: [m] })
     }
     return out
   }, [data])

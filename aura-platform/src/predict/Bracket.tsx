@@ -5,12 +5,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { getBracket, eventName, type BracketStage, type EventBracket } from './api'
 import {
-  layoutBracket, bracketMoves, swissLayout, pickReplay, batchMoves, defaultStage, SWISS_WINS,
-  type LaidMatch, type Move, type Slot, type BracketLayout, type SwissLayout, type BTeam,
+  layoutBracket, bracketMoves, pickReplay, batchMoves, defaultStage,
+  type LaidMatch, type Move, type Slot, type BracketLayout, type BTeam,
 } from './bracketGraph'
 import { ThemedCard, TeamLogo, LiveBadge, Segmented, Spinner, ErrorNote } from './ui'
-import { dayAndClock, shortDate } from './time'
+import { dayAndClock, fullDate, relativeDay, shortDate } from './time'
 import { usePoll } from './usePoll'
+import SwissBracket from './SwissBracket'
 
 const pct = (x: number) => `${Math.round(x * 100)}%`
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -151,7 +152,6 @@ function useReplay(stageId: string, moves: Move[], refs: {
 // ---- connectors --------------------------------------------------------------
 
 interface Line { d: string; key: string; on: boolean }
-const NO_LINKS: { from: number; to: string }[] = []
 /** SVG connector paths from each match to the slots its winner fills,
  *  measured from the DOM so they follow whatever the flex layout did. */
 function useConnectors(contentRef: RefObject<HTMLDivElement | null>, links: { from: number; to: string }[], hidden: Set<string>) {
@@ -241,8 +241,8 @@ function MatchBox({ lm, probs, st }: { lm: LaidMatch; probs: Record<string, numb
       >
         <div className="flex h-6 items-center justify-between gap-2 border-b border-white/5 px-2.5 text-[10px] font-semibold uppercase tracking-wide text-neutral-500">
           {live ? <LiveBadge /> : revealed ? <span>Final{m.forfeit ? ' · FF' : ''}</span>
-            : m.status === 'finished' ? <span className="normal-case tracking-normal">{shortDate(m.scheduledAt)}</span>
-            : <span className="truncate normal-case tracking-normal">{m.scheduledAt ? dayAndClock(m.scheduledAt) : 'TBA'}</span>}
+            : m.status === 'finished' ? <span className="normal-case tracking-normal" title={m.scheduledAt ? fullDate(m.scheduledAt) : undefined}>{m.scheduledAt ? relativeDay(m.scheduledAt) : shortDate(m.scheduledAt)}</span>
+            : <span className="truncate normal-case tracking-normal" title={m.scheduledAt ? fullDate(m.scheduledAt) : undefined}>{m.scheduledAt ? dayAndClock(m.scheduledAt) : 'TBA'}</span>}
           {called != null && (
             <span className={called ? 'text-emerald-400' : 'text-rose-400'} title={called ? 'The model picked the winner' : 'The model picked the other team'}>
               {called ? '✓ called' : '✗ upset'}
@@ -379,72 +379,6 @@ function BracketView({ stage, isLast, probs }: { stage: BracketStage; isLast: bo
   )
 }
 
-function SwissView({ stage, probs }: { stage: BracketStage; probs: EventBracket['probs'] }) {
-  const sw: SwissLayout = useMemo(() => swissLayout(stage.matches, stage.teams), [stage.matches, stage.teams])
-  const refs = useStageRefs()
-  const replay = useReplay(stage.tournamentId, sw.moves, refs)
-  const lines = useConnectors(refs.content, NO_LINKS, replay.state.hidden)
-  const upcoming = stage.matches.filter((m) => m.status !== 'finished' && m.status !== 'canceled')
-  return (
-    <>
-      <ReplayBar {...replay} />
-      <Canvas refs={refs} lines={lines}>
-        <div className="flex items-start gap-6">
-          {sw.columns.map((col, i) => (
-            <div key={i} className="flex w-44 shrink-0 flex-col gap-3">
-              <div className="h-4 text-[10px] font-semibold uppercase tracking-wider text-neutral-600">{col.label}</div>
-              {col.pools.map((p) => {
-                const through = p.wins >= SWISS_WINS, out = p.losses >= SWISS_WINS
-                return (
-                  <div key={`${p.wins}-${p.losses}`} className={`rounded-xl p-1.5 ring-1 ${
-                    through ? 'bg-emerald-500/[0.07] ring-emerald-400/30' : out ? 'bg-rose-500/[0.06] ring-rose-400/20' : 'bg-white/[0.03] ring-white/10'
-                  }`}>
-                    <div className="flex items-center justify-between px-1 pb-1 text-[10px] font-bold uppercase tracking-wider">
-                      <span className="font-display text-xs tabular-nums text-neutral-300">{p.wins}–{p.losses}</span>
-                      {through && <span className="text-emerald-400">Advanced</span>}
-                      {out && <span className="text-rose-400">Out</span>}
-                    </div>
-                    {p.slots.map((s) => (
-                      <div key={s.key} data-slot={s.key} className={`slot flex h-7 items-center rounded-md px-1.5 text-[12px] ${out ? 'text-neutral-500' : 'text-neutral-200'}`}>
-                        <Chip team={s.team!} size={18} invisible={replay.state.hidden.has(s.key)} />
-                      </div>
-                    ))}
-                  </div>
-                )
-              })}
-            </div>
-          ))}
-        </div>
-      </Canvas>
-      {upcoming.length > 0 && (
-        <section className="mt-6">
-          <h3 className="mb-2 text-[11px] font-bold uppercase tracking-wider text-neutral-500">Matches to play</h3>
-          <div className="grid gap-1.5 sm:grid-cols-2">
-            {upcoming.map((m) => {
-              const pr = probs[m.id]
-              return (
-                <Link key={m.id} to={`/match/${m.id}`} className="flex min-w-0 items-center gap-2 rounded-lg bg-white/[0.03] px-3 py-2 text-[13px] ring-1 ring-white/5 hover:bg-white/[0.06]">
-                  {m.status === 'running' && <LiveBadge className="text-[10px]" />}
-                  {m.teams.length === 2 ? (
-                    <span className="flex min-w-0 flex-1 items-center gap-2">
-                      <Chip team={m.teams[0]} size={18} className="text-neutral-200" />
-                      <span className="text-[11px] tabular-nums text-neutral-500">
-                        {pr ? `${pct(pr[String(m.teams[0].id)] ?? 0.5)} – ${pct(pr[String(m.teams[1].id)] ?? 0.5)}` : 'vs'}
-                      </span>
-                      <Chip team={m.teams[1]} size={18} className="justify-end text-neutral-200" />
-                    </span>
-                  ) : <span className="flex-1 text-neutral-500">TBD</span>}
-                  <span className="hidden shrink-0 text-[11px] text-neutral-500 sm:block">{m.scheduledAt ? dayAndClock(m.scheduledAt) : ''}</span>
-                </Link>
-              )
-            })}
-          </div>
-        </section>
-      )}
-    </>
-  )
-}
-
 // ---- page --------------------------------------------------------------------
 
 export default function BracketPage() {
@@ -493,11 +427,13 @@ export default function BracketPage() {
           ? <p className="py-10 text-sm text-neutral-500">{stage.name}: matches haven't been drawn yet.</p>
           : stage.hasBracket
             ? <BracketView key={stage.tournamentId} stage={stage} isLast={idx === data.stages.length - 1} probs={data.probs} />
-            : <SwissView key={stage.tournamentId} stage={stage} probs={data.probs} />}
+            : <SwissBracket key={stage.tournamentId} stage={stage} probs={data.probs} odds={data.odds} serieId={data.serieId} />}
       </div>
-      <p className="mt-6 text-[11px] text-neutral-600">
-        Percentages are the model's pre-match odds (live odds while a match is on). ✓ called / ✗ upset = whether the model's pick won.
-      </p>
+      {stage.hasBracket && (
+        <p className="mt-6 text-[11px] text-neutral-600">
+          Percentages are the model's pre-match odds (live odds while a match is on). ✓ called / ✗ upset = whether the model's pick won.
+        </p>
+      )}
     </div>
   )
 }

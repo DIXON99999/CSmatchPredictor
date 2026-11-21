@@ -190,8 +190,16 @@
 }
 .slot-land { animation: slot-land 700ms ease-out; }
 
+/* Swiss bracket: a team's logo popping into a pool / result box */
+@keyframes swiss-pop {
+  0% { transform: scale(0.6); opacity: 0; }
+  70% { transform: scale(1.06); opacity: 1; }
+  100% { transform: scale(1); }
+}
+.swiss-pop { animation: swiss-pop 420ms ease-out both; }
+
 @media (prefers-reduced-motion: reduce) {
-  .slot-land { animation: none; }
+  .slot-land, .swiss-pop { animation: none; }
   .flip-card-inner { transition: none; }
   .burst-particle, .burst-ring, .upset-shake { animation: none; }
   .burst-particle { display: none; }

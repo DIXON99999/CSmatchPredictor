@@ -11,8 +11,9 @@ import {
   recentTier1Tournaments, serieTournaments, tournamentBracket, tournamentMatches,
   type PSMatch, type PSTournament,
 } from './pandascore.js'
-import { applyMatch, isLan, type Ratings } from './elo.js'
+import { applyMatch, isLan, regionOffsets, type Ratings } from './elo.js'
 import { CURRENT_MODEL } from './model.js'
+import { canonicalMatch, TEAM_ALIASES } from './teamAliases.js'
 import {
   pairKey, modelProb, recordH2H, isTier1, isLoggable, shouldShow, scoreOf, staleUpcomingIds, liveStateFrom, liveProbA, teamLogo,
   toStageMatch, stageNeedsRefresh, type H2HMap, type StageMatch,
@@ -84,6 +85,9 @@ async function ensureTables() {
   await pool.query(`ALTER TABLE predictions ADD COLUMN IF NOT EXISTS team_a_logo TEXT`)
   await pool.query(`ALTER TABLE predictions ADD COLUMN IF NOT EXISTS team_b_logo TEXT`)
   await pool.query(`ALTER TABLE team_ratings ADD COLUMN IF NOT EXISTS logo TEXT`)
+  // elo-v4: the region a team plays in and that region's strength offset at save time
+  await pool.query(`ALTER TABLE team_ratings ADD COLUMN IF NOT EXISTS region TEXT`)
+  await pool.query(`ALTER TABLE team_ratings ADD COLUMN IF NOT EXISTS region_off DOUBLE PRECISION`)
   await pool.query(`
     CREATE TABLE IF NOT EXISTS h2h (
       pair_key TEXT PRIMARY KEY,
@@ -227,13 +231,15 @@ async function saveMatchLog(rows: unknown[][], replace = false) {
 
 async function loadRatings(): Promise<Ratings> {
   const r: Ratings = new Map()
-  const res = await pool.query('SELECT team_id, name, map_elo, form_elo, games FROM team_ratings')
+  const res = await pool.query('SELECT team_id, name, map_elo, form_elo, games, region, region_off FROM team_ratings')
   for (const row of res.rows)
     r.set(Number(row.team_id), {
       elo: row.map_elo,
       formElo: row.form_elo ?? row.map_elo,
       games: row.games,
       name: row.name,
+      region: row.region ?? undefined,
+      regionOff: row.region_off ?? undefined,
     })
   return r
 }
@@ -251,18 +257,21 @@ async function loadH2H(): Promise<H2HMap> {
 
 async function saveRatings(r: Ratings) {
   const entries = [...r.entries()]
+  const live = regionOffsets(r) // final region offsets of the replay
   for (let i = 0; i < entries.length; i += 500) {
     const chunk = entries.slice(i, i + 500)
     const vals: any[] = []
     const rows = chunk.map(([id, v], j) => {
-      const o = j * 5
-      vals.push(id, v.name, v.elo, v.formElo, v.games)
-      return `($${o + 1}, $${o + 2}, $${o + 3}, $${o + 4}, $${o + 5}, NOW())`
+      const o = j * 7
+      const off = v.region ? (live.get(v.region) ?? v.regionOff ?? 0) : null
+      vals.push(id, v.name, v.elo, v.formElo, v.games, v.region ?? null, off)
+      return `($${o + 1}, $${o + 2}, $${o + 3}, $${o + 4}, $${o + 5}, $${o + 6}, $${o + 7}, NOW())`
     })
     await pool.query(
-      `INSERT INTO team_ratings (team_id, name, map_elo, form_elo, games, updated_at) VALUES ${rows.join(',')}
+      `INSERT INTO team_ratings (team_id, name, map_elo, form_elo, games, region, region_off, updated_at) VALUES ${rows.join(',')}
        ON CONFLICT (team_id) DO UPDATE SET name=EXCLUDED.name, map_elo=EXCLUDED.map_elo,
-         form_elo=EXCLUDED.form_elo, games=EXCLUDED.games, updated_at=NOW()`,
+         form_elo=EXCLUDED.form_elo, games=EXCLUDED.games, region=EXCLUDED.region,
+         region_off=EXCLUDED.region_off, updated_at=NOW()`,
       vals
     )
   }
@@ -312,7 +321,10 @@ async function backfill(): Promise<Ratings> {
   const since = new Date(Date.now() - HISTORY_DAYS * 86_400_000).toISOString()
   const replay = new Map<number, number>() // match id -> P(opponents[0] wins)
   const log: unknown[][] = []
-  for (const m of all) {
+  for (const raw of all) {
+    // renamed teams (teamAliases.ts): history under the old id counts for the new one.
+    // Settling / results below keep the raw match, so old predictions grade as they were.
+    const m = canonicalMatch(raw)
     if (m.winner_id && (m.scheduled_at || '') >= since && shouldShow(m)) {
       const p = modelProb(r, h2h, m, MODEL_CONFIG)
       if (p) replay.set(m.id, p.probA)
@@ -322,11 +334,16 @@ async function backfill(): Promise<Ratings> {
       const [a, b] = m.opponents.map((o) => o.opponent!.id!)
       log.push(logRow(m, r.get(a)?.elo ?? null, r.get(b)?.elo ?? null))
     }
-    for (const o of m.opponents || []) if (o.opponent?.id && teamLogo(o.opponent)) logos.set(o.opponent.id, teamLogo(o.opponent)!)
+    for (const o of raw.opponents || []) if (o.opponent?.id && teamLogo(o.opponent)) logos.set(o.opponent.id, teamLogo(o.opponent)!)
     recordH2H(h2h, m)
   }
   await saveRatings(r)
   await saveH2H(h2h)
+  // a renamed team's old id has no matches of its own any more — drop its stale
+  // rows so it isn't counted twice (e.g. in a team's rank)
+  const oldIds = TEAM_ALIASES.map((a) => a.from)
+  await pool.query(`DELETE FROM team_ratings WHERE team_id = ANY($1::bigint[])`, [oldIds])
+  await pool.query(`DELETE FROM h2h WHERE lo_id = ANY($1::bigint[]) OR hi_id = ANY($1::bigint[])`, [oldIds])
   await saveMatchLog(log, true)
   console.log(`[backfill] match_log: ${log.length} matches`)
   // persist logos for the rankings page
@@ -467,10 +484,13 @@ async function predictUpcoming(r: Ratings) {
   let tbd = 0
   let skipped = 0
   const written: number[] = []
+  const unrated = new Map<number, string>()
   for (const m of ms) {
     if (!shouldShow(m)) { skipped++; continue }
     const logoOf = (id: number) => teamLogo((m.opponents || []).find((o) => o.opponent?.id === id)?.opponent)
     const p = modelProb(r, h2h, m, MODEL_CONFIG)
+    // a tier-1 team with no history is usually a rename PandaScore gave a new id
+    if (p && isTier1(m)) for (const t of [p.teamA, p.teamB]) if (t.games === 0) unrated.set(t.id, t.name)
     if (!p) {
       // teams not decided yet — keep tier-1 placeholders ("TBD vs TBD")
       if (!isTier1(m)) continue
@@ -533,6 +553,7 @@ async function predictUpcoming(r: Ratings) {
   )).rows.map((r) => ({ matchId: Number(r.match_id), scheduledAt: r.scheduled_at }))
   const stale = staleUpcomingIds(stored, written)
   if (stale.length) await pool.query(`DELETE FROM predictions WHERE match_id = ANY($1::bigint[])`, [stale])
+  if (unrated.size) console.warn(`[predict] tier-1 teams with no match history (renamed? add to teamAliases.ts): ${[...unrated].map(([id, name]) => `${name} (${id})`).join(', ')}`)
   console.log(`[predict] wrote ${n} upcoming predictions + ${tbd} TBD placeholders (skipped ${skipped} no-name matchups)`)
 
   // show the soonest 12
@@ -560,7 +581,7 @@ export async function settleRecent(pages = 2): Promise<number> {
     for (const m of batch) {
       settled += await settleMatch(m)
       await recordResult(m)
-      if (isLoggable(m)) fresh.push(logRow(m)) // ratings catch up at the next backfill
+      if (isLoggable(m)) fresh.push(logRow(canonicalMatch(m))) // ratings catch up at the next backfill
     }
     if (batch.length < 100) break
     await sleep(1100)

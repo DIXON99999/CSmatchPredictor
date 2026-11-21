@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
 import { getUpcoming, getEvents, getMatch, eventName, type MatchDetail, type Prediction, type TierFilter, type TourEvent, type Team } from './api'
-import { TeamLogo, Spinner, ErrorNote, ThemedCard, Segmented, CardLink, LiveBadge, MapPips } from './ui'
+import { TeamLogo, Spinner, ErrorNote, ThemedCard, Segmented, CardLink, LiveBadge, MapPips, MatchTime } from './ui'
 import { stageOf } from './stage'
 
-import { dayAndClock as timeLabel, shortDate } from './time'
+import { shortDate } from './time'
 import CalendarView from './Calendar'
 import { usePoll } from './usePoll'
 import { FinishedCard } from './Celebrate'
@@ -38,10 +37,10 @@ function MatchCard({ m }: { m: Prediction }) {
   const round = stageOf(m.name) ? null : roundOf(m.name)
 
   const Side = ({ team, prob, pre, fav, align }: { team: Team | null; prob: number | null; pre: number | null; fav: boolean; align: 'left' | 'right' }) => (
-    <div className={`flex min-w-0 flex-1 items-center gap-3 ${align === 'right' ? 'flex-row-reverse text-right' : ''}`}>
-      {team ? <TeamLogo name={team.name} logo={team.logo} /> : <TbdLogo />}
-      <div className="min-w-0">
-        <div className={`truncate font-display font-semibold ${team ? (fav || !priced ? 'text-white' : 'text-neutral-400') : 'text-neutral-500'}`}>
+    <div className="flex min-w-0 flex-1 flex-col items-center gap-1.5 text-center">
+      {team ? <TeamLogo name={team.name} logo={team.logo} size={48} /> : <TbdLogo size={48} />}
+      <div className="flex min-w-0 max-w-full flex-col items-center">
+        <div className={`max-w-full truncate font-display font-semibold ${team ? (fav || !priced ? 'text-white' : 'text-neutral-400') : 'text-neutral-500'}`}>
           {team?.name ?? 'TBD'}
         </div>
         {prob != null ? (
@@ -64,17 +63,20 @@ function MatchCard({ m }: { m: Prediction }) {
       league={m.league}
       event={`${eventName(m.league, m.serie)} · BO${m.bo}`}
       matchName={m.name}
-      right={live ? <LiveBadge /> : timeLabel(m.scheduledAt)}
+      right={live ? <LiveBadge /> : null}
       bodyClassName="p-4"
     >
       <div className="flex items-center gap-2">
         <Side team={m.teamA} prob={probA} pre={m.probA} fav={!!aFav} align="left" />
         {live ? (
-          <span className="shrink-0 font-display text-xl font-bold tabular-nums text-white">
-            {live.scoreA}<span className="mx-1 text-neutral-600">–</span>{live.scoreB}
-          </span>
+          <div className="shrink-0 px-1 text-center">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-rose-400">Maps</div>
+            <div className="font-display text-2xl font-bold tabular-nums text-white">
+              {live.scoreA}<span className="mx-1 text-neutral-600">–</span>{live.scoreB}
+            </div>
+          </div>
         ) : (
-          <span className="font-display text-xs font-medium text-neutral-600">VS</span>
+          <MatchTime iso={m.scheduledAt} />
         )}
         <Side team={m.teamB} prob={probB} pre={m.probB} fav={priced ? !aFav : false} align="right" />
       </div>
@@ -93,8 +95,8 @@ function MatchCard({ m }: { m: Prediction }) {
             <><MapPips maps={live.maps} bo={m.bo} /><span className="truncate">Odds update after each map</span></>
           ) : (
             <span className="truncate">
-              {priced ? `Elo ${m.teamA!.elo} · ${m.teamB!.elo}` : 'Teams to be determined'}
-              {round && <span className="text-neutral-600"> · {round}</span>}
+              {!priced && 'Teams to be determined'}
+              {round && <span className="text-neutral-600">{priced ? '' : ' · '}{round}</span>}
             </span>
           )}
         </span>
@@ -121,6 +123,7 @@ const MAX_LOGOS = 20 // events are full-width, so a whole Major field fits
 function EventCard({ e }: { e: TourEvent }) {
   const extra = e.teams.length - MAX_LOGOS
   return (
+    <CardLink to={`/event/${e.id}`} label={`${eventName(e.league, e.serie)}: bracket and Pick'em`}>
     <ThemedCard
       league={e.league}
       event={eventName(e.league, e.serie)}
@@ -154,11 +157,12 @@ function EventCard({ e }: { e: TourEvent }) {
         </div>
       )}
       <div className="mt-3 flex justify-end">
-        <Link to={`/event/${e.id}`} className="rounded-lg bg-white/5 px-3 py-1.5 text-xs font-medium text-neutral-300 hover:bg-white/10 hover:text-white">
-          Bracket →
-        </Link>
+        <span className="rounded-lg bg-white/5 px-3 py-1.5 text-xs font-medium text-neutral-300">
+          Bracket &amp; Pick'em →
+        </span>
       </div>
     </ThemedCard>
+    </CardLink>
   )
 }
 

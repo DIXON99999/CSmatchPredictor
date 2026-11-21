@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { stageOf, type Stage } from './stage'
+import { clockTime, fullDate, relativeDay, tzAbbr, weekdayDate } from './time'
 
 /** Pulsing red LIVE marker. */
 export function LiveBadge({ className = '' }: { className?: string }) {
@@ -153,6 +154,18 @@ function StageBadge({ s }: { s: Stage }) {
     >
       {s.label}
     </span>
+  )
+}
+
+/** Time block for the middle of a match card, styled like the featured
+ *  card's countdown: "IN 3 DAYS" / "3:00 pm" / "Tue 24 Nov · AEDT". */
+export function MatchTime({ iso, big = false }: { iso: string; big?: boolean }) {
+  return (
+    <div className="shrink-0 px-1 text-center" title={fullDate(iso)}>
+      <div className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500">{relativeDay(iso)}</div>
+      <div className={`whitespace-nowrap font-display font-bold tabular-nums text-white ${big ? 'text-2xl' : 'text-xl'}`}>{clockTime(iso)}</div>
+      <div className="mt-0.5 whitespace-nowrap text-[11px] text-neutral-500">{weekdayDate(iso)} · {tzAbbr(new Date(iso))}</div>
+    </div>
   )
 }
 

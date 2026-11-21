@@ -30,6 +30,11 @@ export interface ModelConfig {
   lan: { k: number; weight: number } | null
   /** max weight of the head-to-head blend (see logic.h2hAdjust) */
   h2hMaxWeight: number
+  /** region strength offsets: every region (where a team plays most, WEU+EEU =
+   *  EU) has one offset added to its teams' ratings, learned only from
+   *  cross-region maps with K `k`. Fixes isolated pools (e.g. NA, SA) whose
+   *  ratings look as strong as Europe's without being so. */
+  region?: { k: number } | null
 }
 
 /** The shipped v2 model, exactly. */
@@ -46,8 +51,40 @@ export interface Rating {
   lanElo?: number
   /** ms timestamp of the last applied match */
   lastPlayed?: number
+  /** where the team plays most (see regionOf); undefined until its first match with a region */
+  region?: string
+  /** matches per region so far (decides `region`) */
+  regionCounts?: Record<string, number>
+  /** its region's offset when the ratings were saved (used when loaded from the DB) */
+  regionOff?: number
 }
 export type Ratings = Map<number, Rating>
+
+/** Tournament region → rating pool. Western and Eastern Europe share one pool. */
+export const regionOf = (tournamentRegion: string | null | undefined): string | null =>
+  tournamentRegion === 'WEU' || tournamentRegion === 'EEU' ? 'EU' : tournamentRegion || null
+
+/** Live region offsets while replaying history (keyed by the Ratings map). */
+const OFFSETS = new WeakMap<Ratings, Map<string, number>>()
+export function regionOffsets(r: Ratings): Map<string, number> {
+  let m = OFFSETS.get(r)
+  if (!m) { m = new Map(); OFFSETS.set(r, m) }
+  return m
+}
+/** The region offset that applies to a team: live while replaying, else the saved snapshot. */
+export function regionAdj(r: Ratings, v: Pick<Rating, 'region' | 'regionOff'>, cfg: ModelConfig): number {
+  if (!cfg.region || !v.region) return 0
+  const live = OFFSETS.get(r)
+  return live ? (live.get(v.region) ?? 0) : (v.regionOff ?? 0)
+}
+function noteRegion(r: Ratings, v: Rating, tournamentRegion: string | null | undefined) {
+  const reg = regionOf(tournamentRegion)
+  if (!reg) return
+  v.regionCounts ??= {}
+  v.regionCounts[reg] = (v.regionCounts[reg] ?? 0) + 1
+  v.region = Object.entries(v.regionCounts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0]
+  v.regionOff = regionOffsets(r).get(v.region) ?? 0
+}
 
 /** Effective rating used for prediction: blend of long-term class and recent form. */
 export function blended(r: { elo: number; formElo: number }): number {
@@ -136,14 +173,20 @@ export function applyMatch(r: Ratings, m: PSMatch, cfg: ModelConfig = V2_CONFIG)
     rb.lanElo ??= rb.elo
   }
 
+  const cross = !!cfg.region && !!ra.region && !!rb.region && ra.region !== rb.region
+  const offs = cfg.region ? regionOffsets(r) : null
   for (const g of m.games || []) {
     const w = g.winner?.id
     if (!g.finished || (w !== a && w !== b)) continue
     const wa = w === a ? 1 : 0
-    // class rating (slow)
-    const q = expected(ra.elo, rb.elo, cfg.scale)
+    // class rating (slow), on top of each team's region offset
+    const q = expected(ra.elo + regionAdj(r, ra, cfg), rb.elo + regionAdj(r, rb, cfg), cfg.scale)
     ra.elo += ka * (wa - q)
     rb.elo += kb * ((1 - wa) - (1 - q))
+    if (cross && offs) { // only cross-region maps say anything about region strength
+      offs.set(ra.region!, (offs.get(ra.region!) ?? 0) + cfg.region!.k * (wa - q))
+      offs.set(rb.region!, (offs.get(rb.region!) ?? 0) - cfg.region!.k * (wa - q))
+    }
     // form rating (fast) — uses its own current values
     const qf = expected(ra.formElo, rb.formElo)
     ra.formElo += K_FORM * (wa - qf)
@@ -157,6 +200,7 @@ export function applyMatch(r: Ratings, m: PSMatch, cfg: ModelConfig = V2_CONFIG)
   }
   ra.games += 1; rb.games += 1
   if (t != null) { ra.lastPlayed = t; rb.lastPlayed = t }
+  if (cfg.region) { noteRegion(r, ra, m.tournament?.region); noteRegion(r, rb, m.tournament?.region) }
 }
 
 /** Predict an upcoming match from current ratings. Returns null if a side is unknown-id. */
@@ -174,7 +218,7 @@ export function predict(r: Ratings, m: PSMatch, cfg: ModelConfig = V2_CONFIG): {
   const bo = m.number_of_games || 1
   const t = matchTime(m)
   const lan = isLan(m)
-  const ea = effectiveElo(ra, t, cfg, lan), eb = effectiveElo(rb, t, cfg, lan)
+  const ea = effectiveElo(ra, t, cfg, lan) + regionAdj(r, ra, cfg), eb = effectiveElo(rb, t, cfg, lan) + regionAdj(r, rb, cfg)
   const pMap = expected(ea, eb, cfg.scale)
   return {
     teamA: { id: a, name: oa.opponent.name || String(a), elo: ea, games: ra.games },

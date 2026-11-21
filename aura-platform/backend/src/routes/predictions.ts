@@ -1,11 +1,18 @@
 import { Hono } from 'hono'
 import { pool } from '../db/index.js'
-import { orientProbA, explainPrediction, formString, pairKey, type H2HMap } from '../predict/logic.js'
+import { orientProbA, explainPrediction, formString, pairKey, modelProb, type H2HMap } from '../predict/logic.js'
 import { CURRENT_MODEL, MODELS } from '../predict/model.js'
-import { START, type Ratings } from '../predict/elo.js'
+import { START, type Rating, type Ratings } from '../predict/elo.js'
 import type { PSMatch } from '../predict/pandascore.js'
 
 const app = new Hono()
+
+// team_ratings row → model Rating (region + offset snapshot included, for elo-v4)
+const RATING_COLS = 'team_id, name, map_elo, form_elo, games, region, region_off'
+const ratingOf = (row: any): Rating => ({
+  elo: row.map_elo, formElo: row.form_elo ?? row.map_elo, games: row.games, name: row.name,
+  region: row.region ?? undefined, regionOff: row.region_off ?? undefined,
+})
 
 // Tier 1 = PandaScore tournament tier S or A (keep in sync with ingest.ts).
 function tierClause(tier: string | undefined, col = 'tier'): string {
@@ -204,7 +211,8 @@ async function teamDetail(teamId: string, fallback: { name: string | null; logo:
   const recent = log.slice(0, RECENT)
   return {
     id: teamId,
-    name: rating?.name ?? fallback.name,
+    // the match's own name first: a renamed team's rating row can still carry the old name
+    name: fallback.name ?? rating?.name,
     logo: fallback.logo ?? rating?.logo ?? null,
     elo: rating ? Math.round(rating.map_elo) : null,
     games: rating?.games ?? 0,
@@ -270,8 +278,8 @@ app.get('/match/:id', async (c) => {
   let explain = null
   if (!finished && aId && bId) {
     const r: Ratings = new Map()
-    for (const row of (await pool.query(`SELECT team_id, name, map_elo, form_elo, games FROM team_ratings WHERE team_id = ANY($1::bigint[])`, [[aId, bId]])).rows)
-      r.set(Number(row.team_id), { elo: row.map_elo, formElo: row.form_elo ?? row.map_elo, games: row.games, name: row.name })
+    for (const row of (await pool.query(`SELECT ${RATING_COLS} FROM team_ratings WHERE team_id = ANY($1::bigint[])`, [[aId, bId]])).rows)
+      r.set(Number(row.team_id), ratingOf(row))
     const h: H2HMap = new Map()
     const hr = (await pool.query(`SELECT lo_id, hi_id, lo_wins, hi_wins FROM h2h WHERE pair_key=$1`, [pairKey(Number(aId), Number(bId))])).rows[0]
     if (hr) h.set(pairKey(Number(aId), Number(bId)), { loId: Number(hr.lo_id), hiId: Number(hr.hi_id), loWins: hr.lo_wins, hiWins: hr.hi_wins })
@@ -359,10 +367,39 @@ app.get('/events/:serieId/bracket', async (c) => {
   for (const r of (await pool.query(
     `SELECT match_id, team_a_id, team_b_id, replay_prob_a FROM results WHERE match_id = ANY($1::bigint[])`, [ids]
   )).rows) put(r.match_id, r.team_a_id, r.team_b_id, r.replay_prob_a)
+  // model odds for every pairing of Swiss-stage teams, so the page can simulate
+  // rounds that haven't been drawn yet
+  const swissIds = [...new Set(rows.filter((r) => !r.has_bracket)
+    .flatMap((r) => (r.matches || []).flatMap((m: any) => (m.teams || []).map((t: any) => Number(t.id)))))]
   return c.json({
     serieId: String(serieId), league: rows[0].league, serie: rows[0].serie,
-    stages: rows.map(stageOut), probs,
+    stages: rows.map(stageOut), probs, odds: await pairOdds(swissIds),
   })
 })
+
+/** P(row team beats column team) as [best-of-1, best-of-3], from the live model
+ *  (ratings + head-to-head), for every pair of the given teams. */
+async function pairOdds(ids: number[]): Promise<Record<string, Record<string, [number, number]>>> {
+  const out: Record<string, Record<string, [number, number]>> = {}
+  if (ids.length < 2) return out
+  const r: Ratings = new Map()
+  for (const row of (await pool.query(`SELECT ${RATING_COLS} FROM team_ratings WHERE team_id = ANY($1::bigint[])`, [ids])).rows)
+    r.set(Number(row.team_id), ratingOf(row))
+  const h: H2HMap = new Map()
+  for (const row of (await pool.query(`SELECT pair_key, lo_id, hi_id, lo_wins, hi_wins FROM h2h WHERE lo_id = ANY($1::bigint[]) AND hi_id = ANY($1::bigint[])`, [ids])).rows)
+    h.set(row.pair_key, { loId: Number(row.lo_id), hiId: Number(row.hi_id), loWins: row.lo_wins, hiWins: row.hi_wins })
+  const stub = (a: number, b: number, bo: number) => ({
+    id: 0, name: '', status: 'not_started', winner_id: null, begin_at: null, scheduled_at: null, number_of_games: bo,
+    opponents: [{ type: 'Team', opponent: { id: a, name: String(a) } }, { type: 'Team', opponent: { id: b, name: String(b) } }],
+  }) as PSMatch
+  for (const a of ids) for (const b of ids) {
+    if (a >= b) continue
+    const p1 = modelProb(r, h, stub(a, b, 1), CURRENT_MODEL.config)?.probA ?? 0.5
+    const p3 = modelProb(r, h, stub(a, b, 3), CURRENT_MODEL.config)?.probA ?? 0.5
+    ;(out[a] ??= {})[b] = [p1, p3]
+    ;(out[b] ??= {})[a] = [1 - p1, 1 - p3]
+  }
+  return out
+}
 
 export default app

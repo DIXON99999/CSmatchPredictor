@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { pickFeatured, pickUpset } from './spotlight'
+import { pickFeatured } from './spotlight'
 
 const now = Date.parse('2026-11-20T00:00:00Z')
 const m = (id: string, at: string, probA: number | null, name = 'Round 1: A vs B', live: unknown = null) => ({
@@ -17,25 +17,5 @@ describe('pickFeatured', () => {
   })
   test('live matches are never featured', () => {
     expect(pickFeatured([m('1', '2026-11-21T00:00:00Z', 0.5, 'Grand Final: X vs Y', { scoreA: 1 })], now)).toBeNull()
-  })
-})
-
-describe('pickUpset', () => {
-  test('the clear-favourite match whose underdog has the best chance', () => {
-    const r = pickUpset([
-      m('1', '2026-11-21T00:00:00Z', 0.8),   // underdog 20%
-      m('2', '2026-11-21T00:00:00Z', 0.35),  // fav B 65% → underdog A 35%
-      m('3', '2026-11-21T00:00:00Z', 0.55),  // no clear favourite → skipped
-    ], undefined, now)!
-    expect(r.match.matchId).toBe('2')
-    expect(r.underdog).toBe('a')
-    expect(r.chance).toBeCloseTo(0.35, 12)
-  })
-  test('skips the featured match, unpriced and already-started matches', () => {
-    expect(pickUpset([
-      m('1', '2026-11-21T00:00:00Z', 0.7),
-      m('2', '2026-11-21T00:00:00Z', null),
-      m('3', '2026-11-19T00:00:00Z', 0.7),
-    ], '1', now)).toBeNull()
   })
 })

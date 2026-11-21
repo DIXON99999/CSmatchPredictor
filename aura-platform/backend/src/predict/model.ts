@@ -26,6 +26,12 @@ export interface ModelInfo {
  *  LAN rating, rating scale, base K, stronger head-to-head. */
 export const V3_CONFIG: ModelConfig = { ...V2_CONFIG, provisional: { games: 10, mult: 2.5 } }
 
+/** v4 = v3 + region strength offsets (k = 2 per cross-region map). Teams that
+ *  mostly play in an isolated pool (NA, SA, …) were rated as if their pool were
+ *  as strong as Europe's: vs European teams the model gave them ~43% and they
+ *  won ~31%. One learned offset per region, updated only by cross-region maps. */
+export const V4_CONFIG: ModelConfig = { ...V3_CONFIG, region: { k: 2 } }
+
 export const MODELS: ModelInfo[] = [
   {
     version: 'map-elo-h2h-v2',
@@ -38,6 +44,12 @@ export const MODELS: ModelInfo[] = [
     summary: 'v2 + fast-converging ratings for new teams',
     config: V3_CONFIG,
     backtest: { logLoss: 0.6349, brier: 0.2226, accuracy: 0.642, n: 3674, tier1Accuracy: 0.641, tier1N: 245 },
+  },
+  {
+    version: 'elo-v4',
+    summary: 'v3 + region strength (fixes overrated non-European pools)',
+    config: V4_CONFIG,
+    backtest: { logLoss: 0.6323, brier: 0.2214, accuracy: 0.647, n: 3674, tier1Accuracy: 0.641, tier1N: 245 },
   },
 ]
 

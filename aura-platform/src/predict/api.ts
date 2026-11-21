@@ -87,6 +87,8 @@ export interface Explanation {
   finalProbA: number
   provisional: { a: boolean; b: boolean }
   gamesA: number; gamesB: number
+  /** region strength included in the ratings (elo-v4) */
+  region?: { a: string | null; b: string | null; adjA: number; adjB: number } | null
 }
 export interface MatchDetail {
   matchId: string; name: string
@@ -118,6 +120,8 @@ export interface EventBracket {
   stages: BracketStage[]
   /** model probability per match, keyed by team id (pre-match; live odds while running) */
   probs: Record<string, Record<string, number>>
+  /** Swiss stages: P(row team beats column team) as [Bo1, Bo3] for every pairing */
+  odds?: Record<string, Record<string, [number, number]>>
 }
 export interface BracketEvent {
   serieId: string; league: string | null; serie: string | null

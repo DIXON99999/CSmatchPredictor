@@ -4,7 +4,6 @@ export const TZ = 'Australia/Melbourne'
 
 /** Calendar day in Melbourne as YYYY-MM-DD — for "today"/"tomorrow" checks. */
 const dayKey = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: TZ })
-const shiftDays = (d: Date, n: number) => new Date(d.getTime() + n * 86_400_000)
 
 /** "AEDT" / "AEST" for the given moment. */
 export function tzAbbr(d: Date): string {
@@ -12,30 +11,49 @@ export function tzAbbr(d: Date): string {
     .formatToParts(d).find((p) => p.type === 'timeZoneName')?.value || 'AET'
 }
 
+/** "7:30 pm" (Melbourne, no zone) */
+export const clockTime = (iso: string) =>
+  new Date(iso).toLocaleTimeString('en-AU', { timeZone: TZ, hour: 'numeric', minute: '2-digit' })
+
 /** "7:30 pm AEDT" */
 export function clock(iso: string): string {
-  const d = new Date(iso)
-  const t = d.toLocaleTimeString('en-AU', { timeZone: TZ, hour: 'numeric', minute: '2-digit' })
-  return `${t} ${tzAbbr(d)}`
+  return `${clockTime(iso)} ${tzAbbr(new Date(iso))}`
 }
 
-/** "Today" / "Tomorrow" / "Yesterday" / "Tue" / "Tue 24 Nov" (Melbourne days).
- *  `withDate` always includes the date past yesterday/tomorrow (list headings). */
-export function dayLabel(iso: string, withDate = false): string {
-  const d = new Date(iso)
-  const now = new Date()
-  const k = dayKey(d)
-  if (k === dayKey(now)) return 'Today'
-  if (k === dayKey(shiftDays(now, 1))) return 'Tomorrow'
-  if (k === dayKey(shiftDays(now, -1))) return 'Yesterday'
-  const near = !withDate && Math.abs(d.getTime() - now.getTime()) < 6 * 86_400_000
-  return d.toLocaleDateString('en-AU', near
-    ? { timeZone: TZ, weekday: 'short' }
-    : { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short' })
+/** Whole Melbourne calendar days from today to `iso`: 0 = today, 3 = in three
+ *  days, -5 = five days ago (calendar days, not 24h blocks). */
+export function daysFromToday(iso: string, now: Date = new Date()): number {
+  return Math.round((Date.parse(dayKey(new Date(iso))) - Date.parse(dayKey(now))) / 86_400_000)
 }
 
-/** "Tomorrow · 7:30 pm AEDT" */
-export const dayAndClock = (iso: string) => `${dayLabel(iso)} · ${clock(iso)}`
+/** "Today" / "Tomorrow" / "Yesterday" / "In 3 days" / "5 days ago" /
+ *  "In 2 weeks" / "3 months ago" — so past vs future is obvious at a glance. */
+export function relativeDay(iso: string, now: Date = new Date()): string {
+  const n = daysFromToday(iso, now)
+  if (n === 0) return 'Today'
+  if (n === 1) return 'Tomorrow'
+  if (n === -1) return 'Yesterday'
+  const a = Math.abs(n)
+  const amount = a < 14 ? `${a} days` : a < 60 ? `${Math.round(a / 7)} weeks` : `${Math.round(a / 30)} months`
+  return n > 0 ? `In ${amount}` : `${amount} ago`
+}
+
+/** "Tue 24 Nov" (Melbourne date) */
+export const weekdayDate = (iso: string) =>
+  new Date(iso).toLocaleDateString('en-AU', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short' })
+
+/** List / calendar day heading: "Today · Fri 21 Nov", "5 days ago · Sun 16 Nov". */
+export const dayHeading = (iso: string, now: Date = new Date()) => `${relativeDay(iso, now)} · ${weekdayDate(iso)}`
+
+/** Compact card label: "In 3 days · 7:30 pm AEDT" */
+export const dayAndClock = (iso: string) => `${relativeDay(iso)} · ${clock(iso)}`
+
+/** Roomier label: "In 3 days · Tue 24 Nov · 7:30 pm AEDT" */
+export const dayDateClock = (iso: string) => `${relativeDay(iso)} · ${weekdayDate(iso)} · ${clock(iso)}`
+
+/** Tooltip for compact labels: "Tue 24 Nov 2026, 7:30 pm AEDT" */
+export const fullDate = (iso: string) =>
+  `${new Date(iso).toLocaleDateString('en-AU', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}, ${clock(iso)}`
 
 /** "24 Nov" */
 export const shortDate = (iso: string | null) =>
