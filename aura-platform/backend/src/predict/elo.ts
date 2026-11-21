@@ -35,6 +35,10 @@ export interface ModelConfig {
    *  cross-region maps with K `k`. Fixes isolated pools (e.g. NA, SA) whose
    *  ratings look as strong as Europe's without being so. */
   region?: { k: number } | null
+  /** level offsets, same idea for competition level: a team is "top" when at
+   *  least `share` of its last `last` matches were tier S/A events (needs 10+),
+   *  else "low"; one offset per level, learned from top-vs-low maps with K `k`. */
+  level?: { k: number; last: number; share: number } | null
 }
 
 /** The shipped v2 model, exactly. */
@@ -57,6 +61,12 @@ export interface Rating {
   regionCounts?: Record<string, number>
   /** its region's offset when the ratings were saved (used when loaded from the DB) */
   regionOff?: number
+  /** last matches: was each a tier S/A event (decides `level`) */
+  recentTop?: boolean[]
+  /** 'top' or 'low' competition level (see ModelConfig.level) */
+  level?: string
+  /** its level's offset when the ratings were saved */
+  levelOff?: number
 }
 export type Ratings = Map<number, Rating>
 
@@ -72,10 +82,21 @@ export function regionOffsets(r: Ratings): Map<string, number> {
   return m
 }
 /** The region offset that applies to a team: live while replaying, else the saved snapshot. */
-export function regionAdj(r: Ratings, v: Pick<Rating, 'region' | 'regionOff'>, cfg: ModelConfig): number {
-  if (!cfg.region || !v.region) return 0
+export function regionAdj(r: Ratings, v: Pick<Rating, 'region' | 'regionOff' | 'level' | 'levelOff'>, cfg: ModelConfig): number {
   const live = OFFSETS.get(r)
-  return live ? (live.get(v.region) ?? 0) : (v.regionOff ?? 0)
+  let adj = 0
+  if (cfg.region && v.region) adj += live ? (live.get(v.region) ?? 0) : (v.regionOff ?? 0)
+  if (cfg.level && v.level) adj += live ? (live.get(`level:${v.level}`) ?? 0) : (v.levelOff ?? 0)
+  return adj
+}
+function noteLevel(r: Ratings, v: Rating, m: PSMatch, cfg: ModelConfig) {
+  const L = cfg.level!
+  const top = ['s', 'a'].includes((m.tournament?.tier || '').toLowerCase())
+  v.recentTop = [...(v.recentTop ?? []), top].slice(-L.last)
+  if (v.recentTop.length >= 10) {
+    v.level = v.recentTop.filter(Boolean).length / v.recentTop.length >= L.share ? 'top' : 'low'
+    v.levelOff = regionOffsets(r).get(`level:${v.level}`) ?? 0
+  }
 }
 function noteRegion(r: Ratings, v: Rating, tournamentRegion: string | null | undefined) {
   const reg = regionOf(tournamentRegion)
@@ -174,7 +195,8 @@ export function applyMatch(r: Ratings, m: PSMatch, cfg: ModelConfig = V2_CONFIG)
   }
 
   const cross = !!cfg.region && !!ra.region && !!rb.region && ra.region !== rb.region
-  const offs = cfg.region ? regionOffsets(r) : null
+  const crossLevel = !!cfg.level && !!ra.level && !!rb.level && ra.level !== rb.level
+  const offs = cfg.region || cfg.level ? regionOffsets(r) : null
   for (const g of m.games || []) {
     const w = g.winner?.id
     if (!g.finished || (w !== a && w !== b)) continue
@@ -186,6 +208,11 @@ export function applyMatch(r: Ratings, m: PSMatch, cfg: ModelConfig = V2_CONFIG)
     if (cross && offs) { // only cross-region maps say anything about region strength
       offs.set(ra.region!, (offs.get(ra.region!) ?? 0) + cfg.region!.k * (wa - q))
       offs.set(rb.region!, (offs.get(rb.region!) ?? 0) - cfg.region!.k * (wa - q))
+    }
+    if (crossLevel && offs) { // likewise top-event vs lower-tier teams
+      const ka = `level:${ra.level}`, kb2 = `level:${rb.level}`
+      offs.set(ka, (offs.get(ka) ?? 0) + cfg.level!.k * (wa - q))
+      offs.set(kb2, (offs.get(kb2) ?? 0) - cfg.level!.k * (wa - q))
     }
     // form rating (fast) — uses its own current values
     const qf = expected(ra.formElo, rb.formElo)
@@ -201,6 +228,7 @@ export function applyMatch(r: Ratings, m: PSMatch, cfg: ModelConfig = V2_CONFIG)
   ra.games += 1; rb.games += 1
   if (t != null) { ra.lastPlayed = t; rb.lastPlayed = t }
   if (cfg.region) { noteRegion(r, ra, m.tournament?.region); noteRegion(r, rb, m.tournament?.region) }
+  if (cfg.level) { noteLevel(r, ra, m, cfg); noteLevel(r, rb, m, cfg) }
 }
 
 /** Predict an upcoming match from current ratings. Returns null if a side is unknown-id. */

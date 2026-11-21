@@ -134,6 +134,14 @@ _Last updated: 2026-11-16_
 
 ## Done
 
+- 2026-11-21 — Tried and **rejected**: competition-level offsets ("top" = half
+  of last 20 matches at tier S/A vs "low"). Prompted by pundits rating PVISION
+  higher (83% of its matches are S/A; the Stage 1 teams rated above it built
+  their ratings at B/C/D). `tierCheck.ts`: top-event teams under-rated vs lower-
+  tier teams by +13 pts on TUNE, +4 (n.s.) on CONFIRM. But level offsets made
+  log-loss worse on TUNE (0.6402 → 0.6406 at best) and CONFIRM (0.6323 → 0.6361,
+  tier-1 0.6449 → 0.6593). Kept in `ModelConfig.level`, off.
+
 - 2026-11-21 — **Predictor v4 (`elo-v4`) = v3 + region strength offsets.**
   Non-European teams were overrated vs European ones (held-out: model ~43%,
   actual ~31%; NA −20 pts, SA −13). Each team belongs to the region it plays
