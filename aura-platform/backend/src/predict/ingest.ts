@@ -665,6 +665,19 @@ export async function runRefresh(): Promise<void> {
   await captureMaps()
 }
 
+/** Grade everything that finished since the last settle (no rating recompute,
+ *  no new predictions). For one-off scripts like `report.ts`. */
+export async function catchUpSettle(): Promise<number> {
+  await ensureTables()
+  const started = new Date()
+  const n = await settleRecent(2, await lastRun('settle'))
+  await markRun('settle', started)
+  return n
+}
+
+/** Close this module's pg pool so a one-off script can exit. */
+export const closeIngestPool = () => pool.end()
+
 let tablesReady: Promise<void> | null = null
 /** live matches we've already tried to settle early (once each; the 30m refresh catches the rest) */
 const settleTried = new Set<number>()

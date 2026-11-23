@@ -24,6 +24,19 @@ Done list whenever a piece of work lands.
   `backend/data/`, gitignored), then `bun src/predict/backtest.ts`. Only ship a change
   that improves CONFIRM-window log-loss; tune on the TUNE window only.
 
+## Checking results ("how are we doing?")
+- `cd aura-platform/backend && bun --env-file=.env src/predict/report.ts` — run this
+  first. It grades any matches missed while the backend was off, then prints the
+  record (tier 1 / Other, last 7 days + last 100), by league, by confidence bucket,
+  live picks per model version, and the biggest upsets. Flags: `--no-settle`,
+  `--days N`, `--last N`. Grading logic: `reportStats.ts` (tested).
+- It counts the way the site's History tab does: the live pre-match pick when one
+  exists, else the walk-forward replay pick from the backfill (`results.replay_prob_a`).
+  "This week" = last 7 Melbourne calendar days. Tier 1 = tournament tier S or A.
+- The local DB goes stale when the backend isn't running (it runs part-time).
+- The user's rule: don't retune the model off tier-2 slumps (small, clustered samples);
+  judge on tier 1.
+
 ## Check before committing
 - `cd aura-platform && npm run check` (typecheck frontend + tests + backend, then `bun test`).
 - CI (`.github/workflows/ci.yml`) runs the same plus `vite build` on every push.

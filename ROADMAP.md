@@ -21,6 +21,13 @@ _Last updated: 2026-11-16_
   tier-1 64.1% (v2 62.0%), Brier 0.2226 (v2 0.2243). Registry: `backend/src/predict/model.ts`.
 - **Next up:** nothing queued — options: predictor v4 ideas (see step 1, e.g. forfeits in H2H), a map
   data source (Later), merging `prediction-site` → `main` via PR.
+  **Watching (no change yet):** tier-2 ("Other") went 16/40 (40%) over 17–23 Nov
+  vs ~65% avg confidence. Mostly two clusters: Stake Ranked Ep 6 (4/13 —
+  Luminosity, 25 games, kept beating higher-rated teams) and ESEA Advanced BO1s
+  around Falcons Force (1/7). Excluding those: 11/20. Last 100 Other: 57%.
+  70–80% picks hit 8/16 (possible tier-2 overconfidence). Judge on the Major
+  (tier-1) before touching the model. Minor: two 0–0 results were graded correct
+  in `predictions` (likely forfeits) — check settle skips forfeits.
   **Also:** check live mode and the finish animation against a
   real live match (PGL Major starts Tue 24 Nov, 3 pm AEDT) — so far both have
   only been tested with a simulated live row; same day, check the Swiss grid
@@ -133,6 +140,12 @@ _Last updated: 2026-11-16_
 - Proper DB migrations instead of runtime `CREATE/ALTER` in `ingest.ts`.
 
 ## Done
+
+- 2026-11-23 — **Results report**: `bun --env-file=.env src/predict/report.ts`
+  (backend) settles missed matches, then prints records by tier / league /
+  confidence / model version + biggest upsets, graded like the History tab.
+  Pure logic in `reportStats.ts` (tested). First run: tier 1 last 100 = 57/88
+  (64.8%, in line with its confidence); Other last 7 days = 16/40.
 
 - 2026-11-21 — **Startup catch-up** so the backend can run part-time (opened
   once a day): `ingest_state` table records the last settle/backfill; on start
