@@ -2,7 +2,8 @@
 
 Drop other people's Pick'em screenshots (or .txt notes) here, then tell Claude
 "added pickems". They get transcribed into
-`aura-platform/src/predict/pickemPredictions.ts`, which is what the site shows.
+`aura-platform/backend/src/predict/creatorPicks.ts`, which the bracket page and
+the daily reports use.
 
 Naming helps but isn't required: `<who>-<stage>.png`, e.g. `ohnepixel-stage1.png`.
 Text works too, one file per person:

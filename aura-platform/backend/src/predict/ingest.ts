@@ -16,8 +16,9 @@ import { CURRENT_MODEL } from './model.js'
 import { canonicalMatch, TEAM_ALIASES } from './teamAliases.js'
 import {
   pairKey, modelProb, recordH2H, isTier1, isLoggable, shouldShow, scoreOf, staleUpcomingIds, settleKeepPaging, backfillDue, liveStateFrom, liveProbA, teamLogo,
-  toStageMatch, stageNeedsRefresh, type H2HMap, type StageMatch,
+  toStageMatch, stageNeedsRefresh, placeholderTeams, type H2HMap, type StageMatch,
 } from './logic.js'
+import { pairOdds, replayStageOdds, coversTeams, stageStart, stageStarted, stageTeamIds, type PairOdds, type ReplayStage } from './stageOdds.js'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -179,6 +180,15 @@ async function ensureTables() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`)
   await pool.query(`CREATE INDEX IF NOT EXISTS event_stages_serie_idx ON event_stages (serie_id)`)
+  // The odds behind the model's Swiss Pick'em, frozen when the stage starts
+  // (stageOdds.ts). Kept when event_stages rows are pruned.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS stage_odds (
+      tournament_id BIGINT PRIMARY KEY,
+      model_version TEXT NOT NULL,
+      odds JSONB NOT NULL,
+      as_of TIMESTAMPTZ NOT NULL
+    )`)
   // when each kind of run last succeeded, so a backend that was switched off
   // can tell how much it missed (see logic.settleKeepPaging / backfillDue)
   await pool.query(`CREATE TABLE IF NOT EXISTS ingest_state (key TEXT PRIMARY KEY, at TIMESTAMPTZ NOT NULL)`)
@@ -313,7 +323,44 @@ async function saveH2H(h: H2HMap) {
   }
 }
 
-async function backfill(): Promise<Ratings> {
+/** Keep each Swiss stage's Pick'em odds: snapshot current ratings until it
+ *  starts, then leave them alone. A started stage with no snapshot is rebuilt
+ *  from `history` (backfill only), replayed up to the stage's start. */
+async function lockStageOdds(history?: PSMatch[]) {
+  const stages = (await pool.query(`SELECT tournament_id, matches FROM event_stages WHERE NOT has_bracket`)).rows
+  const stored = new Map<number, PairOdds>(
+    (await pool.query(`SELECT tournament_id, odds FROM stage_odds`)).rows.map((r) => [Number(r.tournament_id), r.odds]))
+  const upcomingStages: ReplayStage[] = []
+  const missed: ReplayStage[] = []
+  for (const row of stages) {
+    const s = { tournamentId: Number(row.tournament_id), matches: row.matches as StageMatch[] }
+    const ids = stageTeamIds(s.matches)
+    if (ids.length < 2) continue
+    if (!stageStarted(s.matches)) upcomingStages.push(s)
+    else if (!coversTeams(stored.get(s.tournamentId), ids)) missed.push(s)
+  }
+  const save = (id: number, odds: PairOdds, asOf: Date) => pool.query(
+    `INSERT INTO stage_odds (tournament_id, model_version, odds, as_of) VALUES ($1,$2,$3,$4)
+     ON CONFLICT (tournament_id) DO UPDATE SET model_version=EXCLUDED.model_version, odds=EXCLUDED.odds, as_of=EXCLUDED.as_of`,
+    [id, MODEL, JSON.stringify(odds), asOf])
+
+  if (upcomingStages.length) {
+    const [r, h2h] = [await loadRatings(), await loadH2H()]
+    for (const s of upcomingStages)
+      await save(s.tournamentId, pairOdds(r, h2h, stageTeamIds(s.matches), MODEL_CONFIG), new Date())
+  }
+  if (history && missed.length) {
+    const rebuilt = replayStageOdds(history, missed, MODEL_CONFIG)
+    for (const s of missed) {
+      const odds = rebuilt.get(s.tournamentId)
+      if (!odds) continue
+      await save(s.tournamentId, odds, new Date(stageStart(s.matches)!))
+      console.log(`[pickem] stage ${s.tournamentId}: odds rebuilt as of its start`)
+    }
+  }
+}
+
+async function backfill(): Promise<{ ratings: Ratings; history: PSMatch[] }> {
   console.log(`[backfill] fetching ${BACKFILL_PAGES} pages of history...`)
   // most-recent-first pages, then sort chronologically to apply Elo in order
   // Keyed by id: while we page (~3.5 min), newly finished matches push older
@@ -376,7 +423,7 @@ async function backfill(): Promise<Ratings> {
     if ((m.scheduled_at || '') >= since && (await recordResult(m, replay.get(m.id)))) recorded++
   }
   console.log(`[backfill] ${r.size} teams rated, ${settled} predictions settled, ${recorded} results recorded`)
-  return r
+  return { ratings: r, history: all.map((m) => canonicalMatch(m)) }
 }
 
 function streamOf(m: PSMatch): string | null {
@@ -523,7 +570,8 @@ async function predictUpcoming(r: Ratings) {
            name=EXCLUDED.name, scheduled_at=EXCLUDED.scheduled_at, bo=EXCLUDED.bo,
            team_a_id=EXCLUDED.team_a_id, team_a_name=EXCLUDED.team_a_name, team_a_logo=EXCLUDED.team_a_logo,
            team_b_id=EXCLUDED.team_b_id, team_b_name=EXCLUDED.team_b_name, team_b_logo=EXCLUDED.team_b_logo,
-           team_a_elo=NULL, team_b_elo=NULL, prob_a=NULL, stream_url=EXCLUDED.stream_url, updated_at=NOW()
+           team_a_elo=NULL, team_b_elo=NULL, prob_a=NULL, model_version=EXCLUDED.model_version,
+           stream_url=EXCLUDED.stream_url, updated_at=NOW()
          WHERE predictions.status NOT IN ('finished', 'live')`,
         [
           m.id, m.name, m.scheduled_at, m.league?.name || null, m.number_of_games || 1,
@@ -640,11 +688,13 @@ export async function captureMaps(): Promise<number> {
 export async function runBackfill(): Promise<void> {
   await ensureTables()
   const started = new Date()
-  const r = await backfill()
+  const { ratings: r, history } = await backfill()
   if (r.size === 0) throw new Error('backfill produced no ratings')
   await markRun('backfill', started) // it settles everything in its history pages too
   await markRun('settle', started)
   await predictUpcoming(r)
+  await refreshBrackets().catch((e) => console.error('[brackets] refresh failed:', e))
+  await lockStageOdds(history).catch((e) => console.error('[pickem] locking odds failed:', e))
   await captureMaps()
 }
 
@@ -662,6 +712,7 @@ export async function runRefresh(): Promise<void> {
   await settleRecent(hasHistory ? 2 : 15, await lastRun('settle'))
   await markRun('settle', started)
   await refreshBrackets().catch((e) => console.error('[brackets] refresh failed:', e))
+  await lockStageOdds().catch((e) => console.error('[pickem] locking odds failed:', e))
   await captureMaps()
 }
 
@@ -705,7 +756,20 @@ export async function pollLive(): Promise<number> {
       if (row.status === 'live' && !settleTried.has(Number(row.match_id))) { settleTried.add(Number(row.match_id)); ended++; endedIds.push(Number(row.match_id)) }
       continue
     }
-    if (row.team_a_id == null || row.status === 'finished') continue // TBD placeholder / already settled
+    if (row.status === 'finished') continue // already settled
+    if (row.team_a_id == null) {
+      // a "TBD" row whose match has started: name the teams (no pre-match odds)
+      const teams = placeholderTeams(m)
+      if (!teams) continue
+      const [a, b] = teams
+      await pool.query(
+        `UPDATE predictions SET name=$2, team_a_id=$3, team_a_name=$4, team_a_logo=$5,
+           team_b_id=$6, team_b_name=$7, team_b_logo=$8, updated_at=NOW()
+         WHERE match_id=$1`,
+        [row.match_id, m.name, a!.id, a!.name, a!.logo, b!.id, b!.name, b!.logo]
+      )
+      row.team_a_id = a!.id
+    }
     const s = liveStateFrom(m, row.team_a_id)
     const bo = row.bo || m.number_of_games || 1
     const prob = row.prob_a == null ? null : liveProbA(row.prob_a, bo, s.scoreA, s.scoreB)

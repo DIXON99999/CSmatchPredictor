@@ -1,0 +1,101 @@
+// Other people's Pick'ems, shown next to yours and the model's on the Swiss
+// bracket page and graded in the daily reports (dailyReport.ts). The frontend
+// re-exports this file (src/predict/pickemPredictions.ts). Transcribed by hand from what they posted (screenshot, tweet,
+// article). Team names are matched to the stage's teams ignoring case, so
+// write them as the site shows them ("Natus Vincere" or "NaVi" both need to
+// match the PandaScore name — check the bracket page if unsure).
+export interface OutsidePick {
+  /** who made it, e.g. "HLTV: Professeur" */
+  who: string
+  /** where it came from (link or short note) */
+  source?: string
+  /** PandaScore serie id of the event (the number in /event/<id>) */
+  serie: string
+  /** stage name as shown in the stage tabs, e.g. "Stage 1" */
+  stage: string
+  '30': string[]
+  adv: string[]
+  '03': string[]
+}
+
+// PGL Major Singapore 2026 (serie 11176), Stage 1 — from in-game Pick'em
+// screenshots (pickems/ folder, 21 Nov 2026). Sticker logos: the purple swoosh
+// is 9z and the green shield is Imperial (identified by elimination from the
+// 16-team pool shown on the same screens).
+const MAJOR = '11176'
+const ingame = 'In-game Pick\'em screenshot, 21 Nov'
+const ingame2 = 'In-game Pick\'em screenshot, added 28 Nov'
+
+export const OUTSIDE_PICKS: OutsidePick[] = [
+  { who: 'Hawka', source: ingame, serie: MAJOR, stage: 'Stage 1',
+    '30': ['PVISION', '100 Thieves'],
+    adv: ['NIP', 'Heroic', 'Liquid', 'FaZe', 'M80', 'GOSH'],
+    '03': ['Chinggis Warriors', 'Imperial'] },
+  { who: 'Mauisnake', source: ingame, serie: MAJOR, stage: 'Stage 1',
+    '30': ['PVISION', 'Heroic'],
+    adv: ['NIP', '100 Thieves', 'Liquid', 'FaZe', '9z', 'M80'],
+    '03': ['Chinggis Warriors', 'Imperial'] },
+  { who: 'Banks', source: ingame, serie: MAJOR, stage: 'Stage 1',
+    '30': ['PVISION', 'Heroic'],
+    adv: ['NIP', 'Eternal Fire', '100 Thieves', 'GOSH', '9z', 'Liquid'],
+    '03': ['Chinggis Warriors', 'Imperial'] },
+  { who: 'dusT', source: ingame, serie: MAJOR, stage: 'Stage 1',
+    '30': ['PVISION', 'FaZe'],
+    adv: ['100 Thieves', 'Eternal Fire', 'NIP', 'Heroic', 'GOSH', 'Liquid'],
+    '03': ['Chinggis Warriors', 'Lynn Vision'] },
+  { who: 'fl0m', source: ingame, serie: MAJOR, stage: 'Stage 1',
+    '30': ['PVISION', 'NIP'],
+    adv: ['Liquid', '9z', 'FaZe', 'Heroic', '100 Thieves', 'GOSH'],
+    '03': ['Chinggis Warriors', 'Lynn Vision'] },
+  { who: 'kingT', source: ingame, serie: MAJOR, stage: 'Stage 1',
+    '30': ['Heroic', 'PVISION'],
+    adv: ['NIP', 'FaZe', 'M80', '9z', 'Liquid', '100 Thieves'],
+    '03': ['Imperial', 'DENDELE CS'] },
+  { who: 'teddcs', source: ingame, serie: MAJOR, stage: 'Stage 1',
+    '30': ['PVISION', 'M80'],
+    adv: ['Heroic', 'NIP', 'FaZe', 'Liquid', 'GOSH', 'Eternal Fire'],
+    '03': ['Chinggis Warriors', 'Lynn Vision'] },
+  // Thorin: added 24 Nov. The red/blue "W" sticker is Wildcard (checked against its logo).
+  { who: 'Thorin', source: "In-game Pick'em screenshot, 24 Nov", serie: MAJOR, stage: 'Stage 1',
+    '30': ['PVISION', 'NIP'],
+    adv: ['GOSH', 'Liquid', 'Heroic', 'FaZe', 'M80', '9z'],
+    '03': ['Chinggis Warriors', 'Wildcard'] },
+  // Stage 2 (pickems/Stage 2). The white script sticker in Hawka's and
+  // Mauisnake's advance box is 100 Thieves.
+  { who: 'Hawka', source: ingame2, serie: MAJOR, stage: 'Stage 2',
+    '30': ['Natus Vincere', 'FUT Esports'],
+    adv: ['TheMongolz', 'NIP', 'PVISION', 'Nemiga', 'Liquid', '100 Thieves'],
+    '03': ['Imperial', 'Lynn Vision'] },
+  { who: 'Mauisnake', source: ingame2, serie: MAJOR, stage: 'Stage 2',
+    '30': ['FUT Esports', 'Natus Vincere'],
+    adv: ['NIP', 'Liquid', 'TheMongolz', 'G2', 'Nemiga', '100 Thieves'],
+    '03': ['Imperial', 'FlyQuest'] },
+  { who: 'Banks', source: ingame2, serie: MAJOR, stage: 'Stage 2',
+    '30': ['Natus Vincere', 'TheMongolz'],
+    adv: ['FUT Esports', 'THE ONE', 'Liquid', 'G2', 'Nemiga', 'NIP'],
+    '03': ['FlyQuest', 'PVISION'] },
+  { who: 'dusT', source: ingame2, serie: MAJOR, stage: 'Stage 2',
+    '30': ['FUT Esports', 'Natus Vincere'],
+    adv: ['TheMongolz', 'Liquid', 'NIP', 'PVISION', 'Nemiga', 'G2'],
+    '03': ['Imperial', 'Lynn Vision'] },
+  { who: 'fl0m', source: ingame2, serie: MAJOR, stage: 'Stage 2',
+    '30': ['FUT Esports', 'Natus Vincere'],
+    adv: ['TheMongolz', 'Liquid', 'PVISION', 'Nemiga', 'THE ONE', 'NIP'],
+    '03': ['Imperial', 'Lynn Vision'] },
+  { who: 'kingT', source: ingame2, serie: MAJOR, stage: 'Stage 2',
+    '30': ['Natus Vincere', 'FUT Esports'],
+    adv: ['G2', 'Nemiga', 'TheMongolz', 'NIP', 'THE ONE', 'Liquid'],
+    '03': ['Imperial', 'Lynn Vision'] },
+  { who: 'Thorin', source: ingame2, serie: MAJOR, stage: 'Stage 2',
+    '30': ['FUT Esports', 'Natus Vincere'],
+    adv: ['NIP', 'Liquid', 'TheMongolz', 'MIBR', 'THE ONE', 'G2'],
+    '03': ['Lynn Vision', 'Imperial'] },
+  { who: 'AustinCS', source: ingame2, serie: MAJOR, stage: 'Stage 2',
+    '30': ['FUT Esports', 'Natus Vincere'],
+    adv: ['Nemiga', 'TheMongolz', 'PVISION', 'Liquid', 'THE ONE', 'G2'],
+    '03': ['Lynn Vision', 'Imperial'] },
+  { who: 'Launders', source: ingame2, serie: MAJOR, stage: 'Stage 2',
+    '30': ['THE ONE', 'Natus Vincere'],
+    adv: ['Liquid', 'PVISION', 'TheMongolz', 'FUT Esports', 'NIP', 'Nemiga'],
+    '03': ['G2', 'Astralis'] },
+]

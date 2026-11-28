@@ -3,7 +3,7 @@
 CS2 match-prediction site. Living document: update **Status** and tick items off
 as work lands, so any session (human or Claude) can pick up where we left off.
 
-_Last updated: 2026-11-16_
+_Last updated: 2026-11-24_
 
 ## Status
 
@@ -13,7 +13,9 @@ _Last updated: 2026-11-16_
   for correct/wrong), Accuracy tab, organizer corner tabs (BLAST/ESL/PGL/…),
   playoff stage badges, all times in Melbourne time, match detail pages,
   live matches (map score + live odds, 60s poll), bracket pages with an
-  animated replay of the latest results.
+  animated replay of the latest results, **Reports tab** (one report per
+  Melbourne day: record vs expected, rule-based "why" per upset, creator
+  Pick'em busts/hits).
 - **Model:** `elo-v4` (live since 2026-11-21: v3 + region strength offsets;
   CONFIRM 64.7%, log-loss 0.6323). Previously `elo-v3` (live since 2026-11-16) = v2 map-Elo + head-to-head, plus
   provisional K (a team's first 10 matches move its rating 2.5× faster).
@@ -140,6 +142,43 @@ _Last updated: 2026-11-16_
 - Proper DB migrations instead of runtime `CREATE/ALTER` in `ingest.ts`.
 
 ## Done
+
+- 2026-11-28 — **Stage 2 creator Pick'ems** added (9: the Stage 1 group minus
+  teddcs, plus AustinCS and Launders). Checked Stage 1 (33/33) and Stage 2
+  results against PandaScore, and the locked Stage 2 model odds against the
+  replay picks. The "stale site" was the backend having been off: startup runs
+  the full backfill before the brackets refresh, so pages show old data for
+  several minutes. Fixed: a TBD match that started between refreshes now shows
+  its teams (`logic.placeholderTeams`, no pre-match odds → History uses the
+  replay pick), TBD rows no longer keep an old model version, finished Swiss
+  stages say "Stage complete".
+
+- 2026-11-27 — **Model Pick'em odds locked** (bug: picks were priced from current
+  ratings, so a stage's own results changed them mid-stage). `stage_odds` table
+  holds each Swiss stage's pairwise odds (`backend/src/predict/stageOdds.ts`,
+  tested): re-snapshotted every refresh until the stage starts, then frozen with
+  its model version. A started stage without a snapshot is rebuilt by the
+  backfill replaying history up to its start; until then no model picks are
+  shown. API: `stageOdds[tournamentId]` replaces `odds`. To re-lock a stage,
+  delete its row and run a backfill.
+  Stage 1 uses elo-v4 odds as of its start (the user's choice over the 21 Nov
+  first run). The "Model & pundit predictions" button no longer depends on model
+  odds (it had hidden the creators too).
+
+- 2026-11-24 — **Daily reports** (`/reports` tab). One report per Melbourne
+  day, stored in `daily_reports` (`backend/src/predict/reports.ts`, pure logic
+  in `dailyReport.ts`, 17 tests). Tier-1 matches each get a write-up (Swiss
+  context like "Round 3 · 0–2 vs 1–1 · elimination match"; upsets get
+  rule-based reasons from pre-match `match_log` data: Bo1, coin flip,
+  provisional rating, form, 10-match rating trend, idle days, H2H, cross-region,
+  margin, rating change). Tier 2 = record + top 5 upsets. Creator Pick'ems
+  (moved to `backend/src/predict/creatorPicks.ts`; the frontend re-exports it)
+  are graded per day: busted / landed picks, standings, passed / failed (5
+  correct). Rebuilt after every refresh/backfill and on page load; a day
+  locks (`final`) once it's over, a settle ran ≥30 min after midnight, and
+  (if any match is unpriced) a backfill ran after midnight. First run builds
+  the last 14 days. Add creator picks → open days pick them up; final days
+  don't change (delete the row to rebuild one).
 
 - 2026-11-23 — **Results report**: `bun --env-file=.env src/predict/report.ts`
   (backend) settles missed matches, then prints records by tier / league /

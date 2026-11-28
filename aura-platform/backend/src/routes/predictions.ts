@@ -3,7 +3,9 @@ import { pool } from '../db/index.js'
 import { orientProbA, explainPrediction, formString, pairKey, modelProb, type H2HMap } from '../predict/logic.js'
 import { CURRENT_MODEL, MODELS } from '../predict/model.js'
 import { START, type Rating, type Ratings } from '../predict/elo.js'
+import { pairOdds, servedOdds, stageTeamIds, type ServedOdds, type StoredOdds } from '../predict/stageOdds.js'
 import type { PSMatch } from '../predict/pandascore.js'
+import { refreshReports, listReports } from '../predict/reports.js'
 
 const app = new Hono()
 
@@ -173,6 +175,14 @@ app.get('/history', async (c) => {
       correct: probA == null ? null : (probA >= 0.5) === winnerA,
     }
   }))
+})
+
+// Daily reports (one per Melbourne day, newest first). Opening the page brings
+// any open day up to date first, so yesterday is completed the next morning.
+app.get('/reports', async (c) => {
+  await refreshReports().catch((e) => console.error('[reports] refresh failed:', e))
+  const limit = Math.min(Math.max(Number(c.req.query('limit')) || 30, 1), 120)
+  return c.json(await listReports(limit))
 })
 
 // ── Match detail ─────────────────────────────────────────────────────────────
@@ -367,37 +377,38 @@ app.get('/events/:serieId/bracket', async (c) => {
   for (const r of (await pool.query(
     `SELECT match_id, team_a_id, team_b_id, replay_prob_a FROM results WHERE match_id = ANY($1::bigint[])`, [ids]
   )).rows) put(r.match_id, r.team_a_id, r.team_b_id, r.replay_prob_a)
-  // model odds for every pairing of Swiss-stage teams, so the page can simulate
-  // rounds that haven't been drawn yet
-  const swissIds = [...new Set(rows.filter((r) => !r.has_bracket)
-    .flatMap((r) => (r.matches || []).flatMap((m: any) => (m.teams || []).map((t: any) => Number(t.id)))))]
   return c.json({
     serieId: String(serieId), league: rows[0].league, serie: rows[0].serie,
-    stages: rows.map(stageOut), probs, odds: await pairOdds(swissIds), model: CURRENT_MODEL.version,
+    stages: rows.map(stageOut), probs, stageOdds: await stageOddsOf(rows.filter((r) => !r.has_bracket)),
+    model: CURRENT_MODEL.version,
   })
 })
 
-/** P(row team beats column team) as [best-of-1, best-of-3], from the live model
- *  (ratings + head-to-head), for every pair of the given teams. */
-async function pairOdds(ids: number[]): Promise<Record<string, Record<string, [number, number]>>> {
-  const out: Record<string, Record<string, [number, number]>> = {}
-  if (ids.length < 2) return out
+/** The odds behind the model's Pick'em, per Swiss stage: the snapshot frozen
+ *  at the stage's start, or current odds if it hasn't started (stageOdds.ts). */
+async function stageOddsOf(stages: any[]): Promise<Record<string, ServedOdds>> {
+  const out: Record<string, ServedOdds> = {}
+  if (!stages.length) return out
+  const stored = new Map<string, StoredOdds>((await pool.query(
+    `SELECT tournament_id, model_version, odds, as_of FROM stage_odds WHERE tournament_id = ANY($1::bigint[])`,
+    [stages.map((s) => s.tournament_id)]
+  ).catch(() => ({ rows: [] as any[] }))).rows.map((r) => [
+    String(r.tournament_id), { odds: r.odds, model: r.model_version, asOf: r.as_of.toISOString() },
+  ]))
+  const ids = [...new Set(stages.flatMap((s) => stageTeamIds(s.matches || [])))]
   const r: Ratings = new Map()
   for (const row of (await pool.query(`SELECT ${RATING_COLS} FROM team_ratings WHERE team_id = ANY($1::bigint[])`, [ids])).rows)
     r.set(Number(row.team_id), ratingOf(row))
   const h: H2HMap = new Map()
   for (const row of (await pool.query(`SELECT pair_key, lo_id, hi_id, lo_wins, hi_wins FROM h2h WHERE lo_id = ANY($1::bigint[]) AND hi_id = ANY($1::bigint[])`, [ids])).rows)
     h.set(row.pair_key, { loId: Number(row.lo_id), hiId: Number(row.hi_id), loWins: row.lo_wins, hiWins: row.hi_wins })
-  const stub = (a: number, b: number, bo: number) => ({
-    id: 0, name: '', status: 'not_started', winner_id: null, begin_at: null, scheduled_at: null, number_of_games: bo,
-    opponents: [{ type: 'Team', opponent: { id: a, name: String(a) } }, { type: 'Team', opponent: { id: b, name: String(b) } }],
-  }) as PSMatch
-  for (const a of ids) for (const b of ids) {
-    if (a >= b) continue
-    const p1 = modelProb(r, h, stub(a, b, 1), CURRENT_MODEL.config)?.probA ?? 0.5
-    const p3 = modelProb(r, h, stub(a, b, 3), CURRENT_MODEL.config)?.probA ?? 0.5
-    ;(out[a] ??= {})[b] = [p1, p3]
-    ;(out[b] ??= {})[a] = [1 - p1, 1 - p3]
+  for (const s of stages) {
+    const id = String(s.tournament_id)
+    const served = servedOdds(stored.get(id), s.matches || [], () => ({
+      odds: pairOdds(r, h, stageTeamIds(s.matches || []), CURRENT_MODEL.config),
+      model: CURRENT_MODEL.version, asOf: new Date().toISOString(),
+    }))
+    if (served) out[id] = served
   }
   return out
 }

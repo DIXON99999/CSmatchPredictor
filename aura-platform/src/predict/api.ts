@@ -120,10 +120,18 @@ export interface EventBracket {
   stages: BracketStage[]
   /** model probability per match, keyed by team id (pre-match; live odds while running) */
   probs: Record<string, Record<string, number>>
-  /** Swiss stages: P(row team beats column team) as [Bo1, Bo3] for every pairing */
-  odds?: Record<string, Record<string, [number, number]>>
-  /** model version behind `probs` / `odds` */
+  /** Swiss stages, keyed by tournament id: the odds behind the model's Pick'em */
+  stageOdds?: Record<string, StageOdds>
+  /** model version behind `probs` */
   model?: string
+}
+export interface StageOdds {
+  /** P(row team beats column team) as [Bo1, Bo3] for every pairing */
+  odds: Record<string, Record<string, [number, number]>>
+  /** model version and the time of the ratings behind `odds` */
+  model: string; asOf: string
+  /** frozen because the stage has started */
+  locked: boolean
 }
 export interface BracketEvent {
   serieId: string; league: string | null; serie: string | null
@@ -143,3 +151,44 @@ export const getAccuracy = () => get<Accuracy>('/predictions/accuracy')
 export const getMatch = (id: string) => get<MatchDetail>(`/predictions/match/${encodeURIComponent(id)}`)
 export const getBracket = (serieId: string) => get<EventBracket>(`/predictions/events/${encodeURIComponent(serieId)}/bracket`)
 export const getBrackets = () => get<BracketEvent[]>('/predictions/brackets')
+
+// ── Daily reports (built by the backend: backend/src/predict/dailyReport.ts) ──
+export type PickZone = '30' | 'adv' | '03'
+export interface ReportTeam { id: string; name: string; logo: string | null; score: number | null }
+export interface ReportMatch {
+  matchId: string; finishedAt: string | null; name: string | null
+  league: string | null; serie: string | null; bo: number | null; forfeit: boolean; tier1: boolean
+  teamA: ReportTeam; teamB: ReportTeam; winnerId: string
+  probA: number | null; source: 'live' | 'replay' | null; correct: boolean | null
+  /** "Stage 1 · Round 3 · 2–0 vs 1–1 · advancement match" */
+  context: string | null
+  summary: string
+  /** why the favourite lost (upsets only) */
+  reasons: string[]
+}
+export interface ReportRecord { n: number; hits: number; expected: number; logLoss: number | null; unpriced: number }
+export interface PickemChange {
+  team: string; logo: string | null; record: string; fate: string | null; results: string[]
+  busted: { who: string; zone: PickZone }[]; hit: { who: string; zone: PickZone }[]
+}
+export interface CreatorStanding {
+  who: string; correct: number; wrong: number; pending: number
+  todayCorrect: number; todayWrong: number
+  status: 'passed' | 'out' | 'alive'; statusNew: boolean; unknown: string[]
+}
+export interface PickemSection {
+  serieId: string; tournamentId: string; league: string | null; serie: string | null; stage: string
+  lines: string[]; changes: PickemChange[]; standings: CreatorStanding[]
+}
+export interface DailyReport {
+  /** Melbourne day, "2026-11-24" */
+  day: string
+  /** locked: the day is over and all its results are in */
+  final: boolean
+  generatedAt: string
+  headline: string[]
+  tier1: ReportRecord; other: ReportRecord
+  matches: ReportMatch[]; otherUpsets: ReportMatch[]
+  pickems: PickemSection[]
+}
+export const getReports = () => get<DailyReport[]>('/predictions/reports')

@@ -4,10 +4,12 @@ import History from './predict/History'
 import MatchDetail from './predict/MatchDetail'
 import Accuracy from './predict/Accuracy'
 import BracketPage from './predict/Bracket'
+import Reports from './predict/Reports'
 
 const tabs = [
   { to: '/', label: 'Matches', end: true },
   { to: '/history', label: 'History', end: false },
+  { to: '/reports', label: 'Reports', end: false },
   { to: '/accuracy', label: 'Accuracy', end: false },
 ]
 
@@ -75,6 +77,7 @@ function App() {
           <Routes>
             <Route path="/" element={<Upcoming />} />
             <Route path="/history" element={<History />} />
+            <Route path="/reports" element={<Reports />} />
             <Route path="/match/:id" element={<MatchDetail />} />
             <Route path="/accuracy" element={<Accuracy />} />
             <Route path="/event/:serieId" element={<BracketPage />} />

@@ -283,6 +283,15 @@ export function liveStateFrom(m: Pick<PSMatch, 'opponents' | 'results' | 'games'
   return { scoreA: fromResults(a) ?? count('a'), scoreB: fromResults(b) ?? count('b'), maps }
 }
 
+/** Teams for a row stored as "TBD" whose match is now running (drawn and
+ *  started between two refreshes). Null until both opponents are known. No
+ *  probability goes with them: the match has started, so the History tab falls
+ *  back to the replay pick. */
+export function placeholderTeams(m: Pick<PSMatch, 'opponents'>): { id: number; name: string | null; logo: string | null }[] | null {
+  const known = (m.opponents || []).map((o) => o.opponent).filter((o) => o?.id != null)
+  return known.length === 2 ? known.map((o) => ({ id: o!.id!, name: o!.name ?? null, logo: teamLogo(o) })) : null
+}
+
 /** Live odds for team A from the pre-match series probability and the score. */
 export function liveProbA(preProbA: number, bo: number, scoreA: number, scoreB: number): number {
   return seriesProbGivenScore(impliedMapProb(preProbA, bo), bo, scoreA, scoreB)

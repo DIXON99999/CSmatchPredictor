@@ -6,7 +6,9 @@
 // On startup it catches up on whatever it missed while switched off: a full
 // backfill first if the last one is older than BACKFILL_HOURS, then a refresh
 // that settles every result since the last settle (not just the latest page).
+// Daily reports are rebuilt after every refresh / backfill (reports.ts).
 import { runRefresh, runBackfill, pollLive, isBackfillDue } from './ingest.js'
+import { refreshReports } from './reports.js'
 
 const LIVE_MS = Number(process.env.LIVE_SECONDS || 60) * 1000
 const REFRESH_MS = Number(process.env.REFRESH_MINUTES || 30) * 60_000
@@ -41,6 +43,12 @@ async function startupCatchUp() {
     await runBackfill()
   }
   await runRefresh()
+  await reports()
+}
+
+async function reports() {
+  const n = await refreshReports(true).catch((e) => { console.error('[reports] refresh failed:', e); return 0 })
+  if (n) console.log(`[reports] rebuilt ${n} day(s)`)
 }
 
 export function startScheduler() {
@@ -48,6 +56,6 @@ export function startScheduler() {
   console.log(`[scheduler] on — live poll every ${LIVE_MS / 1000}s, refresh every ${REFRESH_MS / 60000}m, full backfill every ${BACKFILL_MS / 3600000}h`)
   setTimeout(() => guarded(startupCatchUp, 'startup catch-up'), 3_000)
   setInterval(() => guarded(live, 'live poll', true), LIVE_MS) // quiet: logs only when the live count changes
-  setInterval(() => guarded(runRefresh, 'refresh'), REFRESH_MS)
-  setInterval(() => guarded(runBackfill, 'backfill'), BACKFILL_MS)
+  setInterval(() => guarded(async () => { await runRefresh(); await reports() }, 'refresh'), REFRESH_MS)
+  setInterval(() => guarded(async () => { await runBackfill(); await reports() }, 'backfill'), BACKFILL_MS)
 }

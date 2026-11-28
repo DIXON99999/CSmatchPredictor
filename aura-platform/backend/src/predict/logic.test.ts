@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
   h2hAdjust, H2H_MAX_WEIGHT, pairKey, modelProb, teamPopular, isTier1, shouldShow,
-  scoreOf, staleUpcomingIds, orientProbA, settleKeepPaging, backfillDue, SETTLE_MAX_PAGES, type H2HMap,
+  scoreOf, staleUpcomingIds, orientProbA, settleKeepPaging, backfillDue, SETTLE_MAX_PAGES, placeholderTeams, type H2HMap,
 } from './logic'
 import type { Ratings } from './elo'
 import type { PSMatch } from './pandascore'
@@ -176,5 +176,16 @@ describe('catch-up after downtime', () => {
     expect(backfillDue(hoursAgo(13), 12, now)).toBe(true)
     expect(backfillDue(hoursAgo(12), 12, now)).toBe(true)
     expect(backfillDue(hoursAgo(3), 12, now)).toBe(false)
+  })
+})
+
+describe('placeholderTeams', () => {
+  test('both teams once the running match has them', () => {
+    const m = { opponents: [{ type: 'Team', opponent: { id: 1, name: 'MIBR' } }, { type: 'Team', opponent: { id: 2, name: 'Imperial' } }] }
+    expect(placeholderTeams(m)).toEqual([{ id: 1, name: 'MIBR', logo: null }, { id: 2, name: 'Imperial', logo: null }])
+  })
+  test('null while either side is unknown', () => {
+    expect(placeholderTeams({ opponents: [{ type: 'Team', opponent: { id: 1, name: 'MIBR' } }] })).toBeNull()
+    expect(placeholderTeams({ opponents: [] })).toBeNull()
   })
 })

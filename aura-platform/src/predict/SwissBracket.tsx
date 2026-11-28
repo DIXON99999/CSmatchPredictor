@@ -6,11 +6,11 @@
 // 3–1 + 3–2 and 0–3 boxes; it freezes when the stage starts and is then graded.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import type { BracketStage, EventBracket } from './api'
+import type { BracketStage, EventBracket, StageOdds } from './api'
 import type { BTeam } from './bracketGraph'
 import { PICK_COUNT, emptyPicks, pickedCount, sanitize, swissRecords, grade, score, isLocked, lockTime, type Picks, type Zone, type Grade } from './pickemRules'
 import { swissState, picksFrom, POOL_MATCHES, FINAL_TEAMS, STAGE_MATCHES, type PoolMatch, type Finisher } from './swissPools'
-import { simulateChances, picksFromChances, type Chances, type PairOdds } from './swissOdds'
+import { simulateChances, picksFromChances, type Chances } from './swissOdds'
 import { OUTSIDE_PICKS } from './pickemPredictions'
 import { TeamLogo, LiveBadge } from './ui'
 import { dayAndClock } from './time'
@@ -52,9 +52,10 @@ const GRADE_RING: Record<Grade, string> = {
 const CIRCLE = 52
 const MODEL_RUNS = 2000
 
-export default function SwissBracket({ stage, probs, odds, model, serieId }: {
-  stage: BracketStage; probs: EventBracket['probs']; odds?: PairOdds; model?: string; serieId: string
+export default function SwissBracket({ stage, probs, pickOdds, serieId }: {
+  stage: BracketStage; probs: EventBracket['probs']; pickOdds?: StageOdds; serieId: string
 }) {
+  const odds = pickOdds?.odds
   const teamIds = useMemo(() => [...new Set(stage.matches.flatMap((m) => m.teams.map((t) => t.id)))], [stage.matches])
   const teamById = useMemo(() => new Map(stage.matches.flatMap((m) => m.teams).map((t) => [t.id, t])), [stage.matches])
 
@@ -262,10 +263,9 @@ export default function SwissBracket({ stage, probs, odds, model, serieId }: {
   }
   const comparePanel = () => (
     <div className="mt-4 border-t border-white/10 pt-3">
-      {!chances ? (
-        <p className="py-4 text-center text-[12px] text-neutral-500">Calculating: playing the stage {MODEL_RUNS.toLocaleString()} times with the model's odds…</p>
-      ) : (
-        <>
+      {odds && !chances && (
+        <p className="pb-3 text-center text-[12px] text-neutral-500">Calculating: playing the stage {MODEL_RUNS.toLocaleString()} times with the model's odds…</p>
+      )}
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-left">
               <thead>
@@ -279,15 +279,16 @@ export default function SwissBracket({ stage, probs, odds, model, serieId }: {
               </thead>
               <tbody>
                 {compareRow('you', 'You', picks, count < PICK_COUNT ? `${count}/10 picked` : undefined)}
-                {modelPicks && compareRow('model', <>Model{model && <span className="font-normal text-neutral-500"> · {model}</span>}</>, modelPicks,
-                  `${MODEL_RUNS.toLocaleString()} simulated stages, before any results`, true)}
+                {modelPicks && compareRow('model', <>Model{pickOdds && <span className="font-normal text-neutral-500"> · {pickOdds.model}</span>}</>, modelPicks,
+                  `${MODEL_RUNS.toLocaleString()} simulated stages, ${pickOdds?.locked ? 'locked to pre-stage ratings' : 'locks when the stage starts'}`, true)}
                 {outside.map((o, i) => compareRow(`o${i}`, o.who, o.picks,
                   <>{o.source}{o.unknown.length ? <span className="text-amber-400"> · unmatched: {o.unknown.join(', ')}</span> : null}</>))}
               </tbody>
             </table>
           </div>
           {outside.length === 0 && <p className="mt-2 text-[11px] text-neutral-600">No other predictions added for this stage yet.</p>}
-          <details className="mt-3">
+          {!odds && <p className="mt-2 text-[11px] text-neutral-600">The model's picks appear after the next full ratings rebuild.</p>}
+          {chances && <details className="mt-3">
             <summary className="cursor-pointer text-[11px] font-semibold text-neutral-400 hover:text-white">Model's chances per team</summary>
             <table className="mt-2 w-full text-[12px] tabular-nums">
               <thead>
@@ -314,17 +315,19 @@ export default function SwissBracket({ stage, probs, odds, model, serieId }: {
                 })}
               </tbody>
             </table>
-          </details>
-        </>
-      )}
+          </details>}
     </div>
   )
 
   let status: ReactNode
   if (!canSim) status = `The simulator opens once all 16 teams are drawn into round 1 (${teamIds.length} of 16 so far).`
-  else if (locked) status = count
-    ? <>Pick'em locked: <span className="text-emerald-300">{tally.correct} correct</span> · <span className="text-neutral-300">{tally.pending} still alive</span> · <span className="text-rose-300">{tally.wrong} wrong</span>. You can still simulate the matches left to play.</>
-    : "Pick'em locked: this stage has started. You can still simulate the matches left to play."
+  else if (locked) {
+    const done = stage.matches.length >= STAGE_MATCHES && stage.matches.every((m) => m.status === 'finished')
+    const rest = done ? '' : ' You can still simulate the matches left to play.'
+    status = count
+      ? <>{done ? 'Stage complete' : "Pick'em locked"}: <span className="text-emerald-300">{tally.correct} correct</span>{done ? null : <> · <span className="text-neutral-300">{tally.pending} still alive</span></>} · <span className="text-rose-300">{tally.wrong} wrong</span>.{rest}</>
+      : done ? "Stage complete: final results and Pick'em scores." : `Pick'em locked: this stage has started.${rest}`
+  }
   else status = <>Click the team you think wins each match. The next round pairs up once a round is complete. {sim.decided}/{STAGE_MATCHES} decided
     {locks ? <> · Pick'em locks {dayAndClock(locks).replace(/^In /, 'in ')}</> : null}</>
 
@@ -349,12 +352,12 @@ export default function SwissBracket({ stage, probs, odds, model, serieId }: {
             <h3 className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">Your Pick'em · {count}/{PICK_COUNT}</h3>
             <span className="flex items-center gap-3">
               <span className="text-[10px] text-neutral-600">{locked ? 'Frozen at the start of the stage' : 'Fills in from your simulation'}</span>
-              {odds && (
+              {(odds || outside.length > 0) && (
                 <button type="button" onClick={() => setCompare((v) => !v)} aria-expanded={compare}
                   className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                     compare ? 'bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-400/40' : 'bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
                   }`}>
-                  {compare ? 'Hide comparison' : "Model's prediction"}
+                  {compare ? 'Hide predictions' : 'Model & pundit predictions'}
                 </button>
               )}
             </span>
