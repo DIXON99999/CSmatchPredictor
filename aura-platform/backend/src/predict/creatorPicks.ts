@@ -25,6 +25,7 @@ export interface OutsidePick {
 const MAJOR = '11176'
 const ingame = 'In-game Pick\'em screenshot, 21 Nov'
 const ingame2 = 'In-game Pick\'em screenshot, added 28 Nov'
+const ingame3 = 'In-game Pick\'em screenshot, added 2 Dec'
 
 export const OUTSIDE_PICKS: OutsidePick[] = [
   { who: 'Hawka', source: ingame, serie: MAJOR, stage: 'Stage 1',
@@ -98,4 +99,42 @@ export const OUTSIDE_PICKS: OutsidePick[] = [
     '30': ['THE ONE', 'Natus Vincere'],
     adv: ['Liquid', 'PVISION', 'TheMongolz', 'FUT Esports', 'NIP', 'Nemiga'],
     '03': ['G2', 'Astralis'] },
+  // Stage 3 (pickems/Stage 3). Only AustinCS's and dusT's screenshots show the
+  // 0–3 box; the others are cut off above it, so their '03' is empty for now.
+  { who: 'AustinCS', source: ingame3, serie: MAJOR, stage: 'Stage 3',
+    '30': ['MOUZ', 'FURIA'],
+    adv: ['Vitality', 'Aurora Gaming', 'Team Falcons', 'Spirit', 'Natus Vincere', '100 Thieves'],
+    '03': ['Astralis', 'Legacy'] },
+  { who: 'Banks', source: ingame3, serie: MAJOR, stage: 'Stage 3',
+    '30': ['Spirit', 'Vitality'],
+    adv: ['FURIA', 'MOUZ', 'Team Falcons', 'FUT Esports', 'G2', 'Aurora Gaming'],
+    '03': [] },
+  { who: 'Hawka', source: ingame3, serie: MAJOR, stage: 'Stage 3',
+    '30': ['MOUZ', 'FURIA'],
+    adv: ['Vitality', 'Spirit', 'Team Falcons', 'BetBoom Team', 'FUT Esports', 'G2'],
+    '03': [] },
+  { who: 'kingT', source: ingame3, serie: MAJOR, stage: 'Stage 3',
+    '30': ['MOUZ', 'Vitality'],
+    adv: ['Team Falcons', 'FURIA', 'FUT Esports', 'BetBoom Team', 'Aurora Gaming', 'Spirit'],
+    '03': [] },
+  { who: 'Mauisnake', source: ingame3, serie: MAJOR, stage: 'Stage 3',
+    '30': ['Vitality', 'Spirit'],
+    adv: ['MOUZ', 'FURIA', 'FUT Esports', 'BetBoom Team', 'Team Falcons', 'Natus Vincere'],
+    '03': [] },
+  { who: 'teddcs', source: ingame3, serie: MAJOR, stage: 'Stage 3',
+    '30': ['MOUZ', 'Vitality'],
+    adv: ['Spirit', 'Team Falcons', 'BetBoom Team', 'FUT Esports', 'FURIA', 'G2'],
+    '03': [] },
+  { who: 'Thorin', source: ingame3, serie: MAJOR, stage: 'Stage 3',
+    '30': ['Vitality', 'FURIA'],
+    adv: ['MOUZ', 'Spirit', 'Team Falcons', 'FUT Esports', 'BetBoom Team', 'Natus Vincere'],
+    '03': [] },
+  { who: 'dusT', source: ingame3, serie: MAJOR, stage: 'Stage 3',
+    '30': ['Vitality', 'Spirit'],
+    adv: ['MOUZ', 'FURIA', 'FUT Esports', 'Team Falcons', 'Natus Vincere', 'Aurora Gaming'],
+    '03': ['1WIN', 'Legacy'] },
+  { who: 'fl0m', source: ingame3, serie: MAJOR, stage: 'Stage 3',
+    '30': ['FURIA', 'Team Falcons'],
+    adv: ['Spirit', 'MOUZ', 'BetBoom Team', 'Vitality', 'FUT Esports', 'Aurora Gaming'],
+    '03': [] },
 ]

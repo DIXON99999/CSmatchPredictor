@@ -3,7 +3,7 @@
 CS2 match-prediction site. Living document: update **Status** and tick items off
 as work lands, so any session (human or Claude) can pick up where we left off.
 
-_Last updated: 2026-11-24_
+_Last updated: 2026-12-02_
 
 ## Status
 
@@ -142,6 +142,13 @@ _Last updated: 2026-11-24_
 - Proper DB migrations instead of runtime `CREATE/ALTER` in `ingest.ts`.
 
 ## Done
+
+- 2026-12-02 — **Stage 3 creator Pick'ems** added (9: AustinCS, Banks, Hawka,
+  kingT, Mauisnake, teddcs, Thorin, dusT, fl0m). Only AustinCS and dusT have
+  0–3 picks: the other seven screenshots are cut off above that box, so `'03'`
+  is `[]` until fuller screenshots arrive. Until then those seven show 8 picks,
+  and the reports' "can't pass" status could be wrong for them late in the
+  stage (2 possible correct picks are missing).
 
 - 2026-11-28 — **Stage 2 creator Pick'ems** added (9: the Stage 1 group minus
   teddcs, plus AustinCS and Launders). Checked Stage 1 (33/33) and Stage 2
