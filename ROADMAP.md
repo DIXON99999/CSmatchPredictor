@@ -14,8 +14,8 @@ _Last updated: 2026-12-07_
   playoff stage badges, all times in Melbourne time, match detail pages,
   live matches (map score + live odds, 60s poll), bracket pages with an
   animated replay of the latest results, **Reports tab** (one report per
-  Melbourne day: record vs expected, rule-based "why" per upset, creator
-  Pick'em busts/hits).
+  Melbourne day: record vs expected, rule-based "why" per upset, model and
+  creator Pick'em busts/hits, a model summary when a stage finishes).
 - **Model:** `elo-v5` (live since 2026-12-07: v4 + Bo3+ series odds shrunk toward
   50%; CONFIRM log-loss 0.6299, 64.8%). Previously `elo-v4` (from 2026-11-21: v3 + region strength offsets;
   CONFIRM 64.7%, log-loss 0.6323). Previously `elo-v3` (live since 2026-11-16) = v2 map-Elo + head-to-head, plus
@@ -144,6 +144,28 @@ _Last updated: 2026-12-07_
 
 ## Done
 
+- 2026-12-07 — **Daily reports show the model's Pick'em and sum up finished
+  stages.** The model is graded next to the creators (`modelPickem.ts`; same code
+  and locked `stage_odds` as the bracket page, which is why `swissOdds` /
+  `swissPools` / `pickemRules` / `playoffOdds` now live in `backend/src/predict/`
+  and the frontend re-exports them). The day a stage's last match ends, its report
+  gets a rule-based summary (`stageSummary.ts`, tested): record vs expected and
+  luck, Bo1 vs series, over/under-rated teams, where a shortfall sat, live picks
+  far from today's replay, and the Pick'em result vs creators. No model bracket
+  picks for group mini-brackets (no grand final). Stored reports were topped up
+  with only the new parts (backup: `backend/data/daily_reports.backup-2026-12-07.json`).
+  Note: a *deleted* final row older than the newest one is not rebuilt by
+  `daysToBuild`; call `buildDay` for it. ⚠ Playoff version seen in tests only.
+
+- 2026-12-07 — Tried and **rejected**: rating uncertainty on top of v5. None
+  cut TUNE log-loss by the 0.001 bar (best −0.0003): less confidence for new
+  teams, less for idle teams, a Glicko-style rating deviation (new + idle), and
+  K × 1.5 for 6 matches after a 60-day break (CONFIRM −0.0010, but TUNE only
+  −0.0002, so noise). Matches with a team under 5 matches are already about
+  right: shrinking or stretching them both made log-loss worse. Only ~5% of
+  matches have a team idle over 30 days, so there is little to gain there.
+  Script: scratchpad `uncertainty.ts` (not kept in the repo).
+
 - 2026-12-07 — **Playoff bracket is a simulator** like the Swiss one: click a team
   in the bracket (or its logo in the panel) and it moves on, with odds for the
   simulated pairing; real results override; Pick'em freezes at the first match.
@@ -167,7 +189,7 @@ _Last updated: 2026-12-07_
   `pickems/README.md`). Daily reports grade them too (`playoffSection`; bracket
   logic shared with the page in `backend/src/predict/playoffBracket.ts`). Checked
   with a simulated day only. **If picks arrive after a playoff day has locked,
-  delete that `daily_reports` row so it rebuilds.**
+  delete that `daily_reports` row so it rebuilds** (newest day only, see above).
 - 2026-12-07 — **Major Swiss review** (96 matches, replay picks with renames
   fixed): 59/96 vs 59.7 expected, log-loss 0.672. Live picks 49/77 vs 49.3, but
   log-loss 0.728, mostly Stage 3's rename mispricings. Tested on top of v4 and

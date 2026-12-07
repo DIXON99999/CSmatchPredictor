@@ -2,15 +2,8 @@
 // previous_matches links, and turn results into "moves" — a team chip going
 // from the match it won/lost to the slot it lands in — for the replay animation.
 
-export interface BTeam { id: number; name: string; logo: string | null }
-export interface StageMatch {
-  id: number; name: string; status: string
-  scheduledAt: string | null; endAt: string | null; bo: number | null
-  winnerId: number | null; forfeit: boolean
-  prev: { type: 'winner' | 'loser'; matchId: number }[]
-  teams: BTeam[]
-  scores: Record<string, number>
-}
+import type { BTeam, StageMatch } from '../../backend/src/predict/stageTypes'
+export type { BTeam, StageMatch }
 
 /** A place a team chip can sit. `from` = the match link that fills it (null = seeded). */
 export interface Slot { key: string; team: BTeam | null; from: { type: 'winner' | 'loser'; matchId: number } | null }

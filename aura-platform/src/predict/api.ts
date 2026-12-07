@@ -175,10 +175,26 @@ export interface CreatorStanding {
   who: string; correct: number; wrong: number; pending: number
   todayCorrect: number; todayWrong: number
   status: 'passed' | 'out' | 'alive'; statusNew: boolean; unknown: string[]
+  /** the model's own entry */
+  isModel?: boolean
   /** playoffs only */
   champion?: { team: string; logo: string | null; grade: 'correct' | 'wrong' | 'pending' } | null
 }
+export interface ModelPick {
+  zone: PickZone; team: string; logo: string | null
+  grade: 'correct' | 'wrong' | 'pending'
+  /** the model's pre-stage chance of it coming true */
+  chance: number
+}
+export interface StageSummary {
+  serieId: string; tournamentId: string; league: string | null; serie: string | null; stage: string
+  n: number; hits: number; expected: number; logLoss: number | null; unpriced: number
+  verdict: string
+  why: string[]
+  pickem: string[]
+}
 export interface PickemSection {
+  model?: { version: string; expected: number; picks: ModelPick[] } | null
   playoffs?: boolean
   serieId: string; tournamentId: string; league: string | null; serie: string | null; stage: string
   lines: string[]; changes: PickemChange[]; standings: CreatorStanding[]
@@ -193,5 +209,7 @@ export interface DailyReport {
   tier1: ReportRecord; other: ReportRecord
   matches: ReportMatch[]; otherUpsets: ReportMatch[]
   pickems: PickemSection[]
+  /** stages that finished this day */
+  stageSummaries?: StageSummary[]
 }
 export const getReports = () => get<DailyReport[]>('/predictions/reports')

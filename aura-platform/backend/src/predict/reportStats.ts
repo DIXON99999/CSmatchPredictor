@@ -35,6 +35,12 @@ export interface Graded {
   tier1: boolean
 }
 
+// What the reports' "why" notes count as notable (dailyReport.ts, stageSummary.ts).
+export const COIN_FLIP = 0.58
+export const PROVISIONAL_GAMES = 10
+export const HOT_TREND = 35
+export const IDLE_DAYS = 21
+
 /** Tier 1 = tournament tier S or A (same rule as logic.isTier1, on a stored tier string). */
 export const isTier1Tier = (tier: string | null) => tier === 's' || tier === 'a'
 

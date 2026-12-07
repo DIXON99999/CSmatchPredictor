@@ -3,6 +3,7 @@
 import type { PSMatch } from './pandascore.js'
 import { canonicalMatch } from './teamAliases.js'
 import { predict, expected, matchProbFromMap, regionAdj, V2_CONFIG, type ModelConfig, type Ratings } from './elo.js'
+import type { StageMatch } from './stageTypes.js'
 
 /** Matches the model can learn from: decisive, two real teams. */
 export function isScorable(m: PSMatch): boolean {
@@ -318,16 +319,7 @@ export function teamLogo(t: { image_url?: string | null; dark_mode_image_url?: s
 // ---- Brackets ------------------------------------------------------------
 
 /** One match of an event stage, trimmed for storage (event_stages.matches). */
-export interface StageMatch {
-  id: number; name: string; status: string
-  scheduledAt: string | null; endAt: string | null; bo: number | null
-  winnerId: number | null; forfeit: boolean
-  /** which earlier matches feed this one (bracket stages only) */
-  prev: { type: 'winner' | 'loser'; matchId: number }[]
-  teams: { id: number; name: string; logo: string | null }[]
-  /** maps won, keyed by team id */
-  scores: Record<string, number>
-}
+export type { StageMatch }
 
 export function toStageMatch(m: PSMatch): StageMatch {
   const teams = m.opponents

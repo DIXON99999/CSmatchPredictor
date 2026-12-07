@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import {
   getReports, eventName,
   type DailyReport, type ReportMatch, type ReportRecord, type PickemSection, type PickZone, type CreatorStanding,
+  type StageSummary,
 } from './api'
 import { TeamLogo, Spinner, ErrorNote, CardLink } from './ui'
 import { relativeDay, weekdayDate, clock } from './time'
@@ -52,6 +53,11 @@ function DayStrip({ reports, day, onPick }: { reports: DailyReport[]; day: strin
               <div className={`font-display text-xs font-semibold tabular-nums ${recordTone(r.tier1)}`}>
                 {r.tier1.n ? `${r.tier1.hits}/${r.tier1.n} tier 1` : <span className="text-neutral-600">no tier 1</span>}
               </div>
+              {r.stageSummaries?.map((s) => (
+                <div key={s.tournamentId} className="whitespace-nowrap text-[10px] font-semibold uppercase tracking-wider text-violet-300">
+                  {s.stage} summary
+                </div>
+              ))}
             </button>
           )
         })}
@@ -152,8 +158,80 @@ const STATUS: Record<CreatorStanding['status'], { label: string; cls: string }> 
   alive: { label: 'Alive', cls: 'bg-white/10 text-neutral-300' },
 }
 
+const PICK_TONE = {
+  correct: 'bg-emerald-500/15 ring-emerald-500/40 text-emerald-200',
+  wrong: 'bg-rose-500/15 ring-rose-500/30 text-rose-300',
+  pending: 'bg-white/[0.04] ring-white/10 text-neutral-200',
+}
+const ZONE_ROWS: { zone: PickZone; label: string }[] = [
+  { zone: '30', label: '3–0' }, { zone: 'adv', label: 'Advance' }, { zone: '03', label: '0–3' },
+  { zone: 'qf', label: 'Quarters' }, { zone: 'sf', label: 'Semis' }, { zone: 'champ', label: 'Champion' },
+]
+
+/** The model's own picks, coloured as they land or bust. */
+function ModelPicks({ model }: { model: NonNullable<PickemSection['model']> }) {
+  return (
+    <div className="mb-4 rounded-xl bg-violet-500/[0.07] p-3 ring-1 ring-violet-400/20">
+      <div className="mb-2 text-xs font-semibold text-violet-200">
+        Model's Pick'em
+        <span className="ml-2 font-normal text-neutral-500">{model.version} · expected {model.expected.toFixed(1)} of {model.picks.length}</span>
+      </div>
+      <div className="space-y-1.5">
+        {ZONE_ROWS.map(({ zone, label }) => {
+          const picks = model.picks.filter((x) => x.zone === zone)
+          if (!picks.length) return null
+          return (
+            <div key={zone} className="flex items-start gap-2">
+              <span className="w-16 shrink-0 pt-1 text-[10px] font-semibold uppercase tracking-wider text-neutral-500">{label}</span>
+              <div className="flex flex-wrap gap-1.5">
+                {picks.map((x) => (
+                  <span key={x.team} title={`${pct(x.chance)} chance before the stage`}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[11px] font-semibold ring-1 ${PICK_TONE[x.grade]}`}>
+                    <TeamLogo name={x.team} logo={x.logo} size={16} />
+                    {x.team}
+                    {x.grade !== 'pending' && <span>{x.grade === 'correct' ? '✓' : '✗'}</span>}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function SummaryCard({ s }: { s: StageSummary }) {
+  const List = ({ items }: { items: string[] }) => (
+    <ul className="space-y-1 text-[13px] leading-snug text-neutral-400">
+      {items.map((x) => (
+        <li key={x} className="flex gap-2"><span className="text-neutral-600">•</span><span>{x}</span></li>
+      ))}
+    </ul>
+  )
+  return (
+    <div className="rounded-2xl bg-white/[0.035] p-4 ring-1 ring-violet-400/20">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="font-display font-semibold text-white">{eventName(s.league, s.serie)} · {s.stage}</h3>
+        <Link to={`/event/${s.serieId}?stage=${s.tournamentId}`} className="text-xs font-medium text-emerald-400 hover:text-emerald-300">
+          View bracket →
+        </Link>
+      </div>
+      <p className="mb-2 text-sm text-neutral-200">{s.verdict}{s.unpriced > 0 && ` ${s.unpriced} not priced.`}</p>
+      <List items={s.why} />
+      {s.pickem.length > 0 && (
+        <>
+          <div className="mb-1.5 mt-3 text-[10px] font-semibold uppercase tracking-wider text-neutral-500">Pick'em</div>
+          <List items={s.pickem} />
+        </>
+      )}
+    </div>
+  )
+}
+
 function PickemCard({ p }: { p: PickemSection }) {
   const verdicts = p.lines.filter((l) => /passed the stage|no longer reach|champion pick is out|called the champion/.test(l))
+  const creators = p.standings.some((s) => !s.isModel)
   return (
     <div className="rounded-2xl bg-white/[0.035] p-4">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
@@ -164,6 +242,8 @@ function PickemCard({ p }: { p: PickemSection }) {
           View bracket →
         </Link>
       </div>
+
+      {p.model && <ModelPicks model={p.model} />}
 
       {p.changes.length > 0 && (
         <div className="space-y-2.5">
@@ -207,7 +287,7 @@ function PickemCard({ p }: { p: PickemSection }) {
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-[10px] font-semibold uppercase tracking-wider text-neutral-500">
-              <th className="pb-1.5 pr-3 font-semibold">Creator</th>
+              <th className="pb-1.5 pr-3 font-semibold">Entry</th>
               <th className="pb-1.5 pr-3 text-right font-semibold">Correct</th>
               <th className="pb-1.5 pr-3 text-right font-semibold">Wrong</th>
               <th className="pb-1.5 pr-3 text-right font-semibold">Open</th>
@@ -217,8 +297,8 @@ function PickemCard({ p }: { p: PickemSection }) {
           </thead>
           <tbody className="tabular-nums">
             {p.standings.map((s) => (
-              <tr key={s.who} className="border-t border-white/5">
-                <td className="py-1.5 pr-3 font-medium text-neutral-200" title={s.unknown.length ? `Unmatched picks: ${s.unknown.join(', ')}` : undefined}>
+              <tr key={s.who} className={`border-t border-white/5 ${s.isModel ? 'bg-violet-500/[0.07]' : ''}`}>
+                <td className={`py-1.5 pr-3 font-medium ${s.isModel ? 'text-violet-200' : 'text-neutral-200'}`} title={s.unknown.length ? `Unmatched picks: ${s.unknown.join(', ')}` : undefined}>
                   {s.who}{s.unknown.length > 0 && <span className="ml-1 text-amber-400">*</span>}
                 </td>
                 <td className="py-1.5 pr-3 text-right text-emerald-300">{s.correct}</td>
@@ -246,7 +326,9 @@ function PickemCard({ p }: { p: PickemSection }) {
             ))}
           </tbody>
         </table>
-        <p className="mt-2 text-[11px] text-neutral-600">{p.playoffs ? '' : '5 correct picks pass the stage. '}Picks are from creators' posted Pick'ems.</p>
+        <p className="mt-2 text-[11px] text-neutral-600">
+          {p.playoffs ? '' : '5 correct picks pass the stage. '}{creators && "Creator picks are from their posted Pick'ems."}
+        </p>
       </div>
     </div>
   )
@@ -299,6 +381,12 @@ function ReportView({ r }: { r: DailyReport }) {
         <RecordTile label="Other" r={r.other} />
       </div>
 
+      {!!r.stageSummaries?.length && (
+        <Section title="Stage summary · how the model did">
+          <div className="space-y-3">{r.stageSummaries.map((s) => <SummaryCard key={s.tournamentId} s={s} />)}</div>
+        </Section>
+      )}
+
       {r.pickems.length > 0 && (
         <Section title="Pick'em impact">
           <div className="space-y-3">{r.pickems.map((p) => <PickemCard key={p.tournamentId} p={p} />)}</div>
@@ -344,7 +432,8 @@ export default function Reports() {
       <div className="mb-5">
         <h1 className="font-display text-2xl font-bold tracking-tight">Daily reports</h1>
         <p className="mt-1 text-sm text-neutral-500">
-          How each day's results compared with the model's picks, why the upsets happened, and what they did to creators' Pick'ems.
+          How each day's results compared with the model's picks, why the upsets happened, and what they did to the model's and
+          creators' Pick'ems. A finished stage gets a summary of how the model did and why.
           Days run on Melbourne time; a day locks once all its results are in.
         </p>
       </div>
