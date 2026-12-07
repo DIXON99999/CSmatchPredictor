@@ -5,7 +5,8 @@
 // Pure logic: dailyReport.ts.
 import { pool } from '../db/index.js'
 import { grade, melbourneDay } from './reportStats.js'
-import { OUTSIDE_PICKS } from './creatorPicks.js'
+import { OUTSIDE_PICKS, PLAYOFF_PICKS } from './creatorPicks.js'
+import { canonicalId } from './teamAliases.js'
 import {
   buildDailyReport, daysToBuild, dayStart, dayEnd, isDayFinal, needsFacts, teamFacts, headToHead,
   type DailyReport, type LogRow, type MatchFacts, type ReportRow, type StageInput,
@@ -41,7 +42,9 @@ export async function buildDay(day: string, now: Date, state: { settle: Date | n
 
   // pre-match facts for the matches that get a write-up
   const need = rows.filter(needsFacts)
-  const teamIds = [...new Set(need.flatMap((r) => [String(r.team_a_id), String(r.team_b_id)]))]
+  // match_log and team_ratings are stored under current ids (teamAliases.ts)
+  const current = (id: unknown) => String(canonicalId(Number(id)))
+  const teamIds = [...new Set(need.flatMap((r) => [current(r.team_a_id), current(r.team_b_id)]))]
   const facts = new Map<string, MatchFacts>()
   if (teamIds.length) {
     const log: LogRow[] = (await pool.query(
@@ -59,11 +62,11 @@ export async function buildDay(day: string, now: Date, state: { settle: Date | n
       // match_log has the scheduled start; fall back to the finish time
       const before = new Date(own?.played_at ?? r.finished_at!).getTime()
       facts.set(String(r.match_id), {
-        a: teamFacts(log, r.team_a_id, r.match_id, before),
-        b: teamFacts(log, r.team_b_id, r.match_id, before),
-        h2h: headToHead(log, r.team_a_id, r.team_b_id, r.match_id, before),
-        regionA: regions.get(String(r.team_a_id)) ?? null,
-        regionB: regions.get(String(r.team_b_id)) ?? null,
+        a: teamFacts(log, current(r.team_a_id), r.match_id, before),
+        b: teamFacts(log, current(r.team_b_id), r.match_id, before),
+        h2h: headToHead(log, current(r.team_a_id), current(r.team_b_id), r.match_id, before),
+        regionA: regions.get(current(r.team_a_id)) ?? null,
+        regionB: regions.get(current(r.team_b_id)) ?? null,
       })
     }
   }
@@ -81,7 +84,7 @@ export async function buildDay(day: string, now: Date, state: { settle: Date | n
   const unpriced = rows.filter((r) => r.winner_id != null && !grade(r)).length
   return buildDailyReport({
     day, final: isDayFinal(day, now, state.settle, state.backfill, unpriced), generatedAt: now,
-    rows, facts, stages, picks: OUTSIDE_PICKS,
+    rows, facts, stages, picks: OUTSIDE_PICKS, playoffPicks: PLAYOFF_PICKS,
   })
 }
 

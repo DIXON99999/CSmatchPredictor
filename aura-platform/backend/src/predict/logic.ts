@@ -1,6 +1,7 @@
 // Pure prediction/ingest decisions — no database, no network, no env — so they
 // can be unit tested directly. ingest.ts and the routes call into these.
 import type { PSMatch } from './pandascore.js'
+import { canonicalMatch } from './teamAliases.js'
 import { predict, expected, matchProbFromMap, regionAdj, V2_CONFIG, type ModelConfig, type Ratings } from './elo.js'
 
 /** Matches the model can learn from: decisive, two real teams. */
@@ -53,7 +54,7 @@ export function recordH2H(h2h: H2HMap, m: Pick<PSMatch, 'winner_id' | 'opponents
 
 /** Full model: Elo match probability for opponents[0], with head-to-head blend. */
 export function modelProb(r: Ratings, h2h: H2HMap, m: PSMatch, cfg: ModelConfig = V2_CONFIG): ReturnType<typeof predict> {
-  const p = predict(r, m, cfg)
+  const p = predict(r, canonicalMatch(m), cfg)
   if (!p) return null
   const he = h2h.get(pairKey(p.teamA.id, p.teamB.id))
   if (he) {
@@ -61,8 +62,18 @@ export function modelProb(r: Ratings, h2h: H2HMap, m: PSMatch, cfg: ModelConfig 
     const bWins = p.teamA.id === he.loId ? he.hiWins : he.loWins
     p.probA = h2hAdjust(p.probA, aWins, bWins, cfg.h2hMaxWeight)
   }
+  // priced under the current ids; hand back the ids the match came with, so
+  // stored predictions still settle against PandaScore's winner id
+  p.teamA.id = m.opponents[0].opponent!.id!
+  p.teamB.id = m.opponents[1].opponent!.id!
   return p
 }
+
+// ── Teams the model barely knows ─────────────────────────────────────────────
+/** A tier-1 team with fewer matches than this is usually a rename that
+ *  PandaScore gave a new id (BB Team was priced off 3 matches). */
+export const THIN_HISTORY = 10
+export const thinHistory = <T extends { games: number }>(teams: T[]): T[] => teams.filter((t) => t.games < THIN_HISTORY)
 
 // ── Which matches to show ────────────────────────────────────────────────────
 // Lower-tier matches are shown only when at least one side is a recognizable
@@ -192,7 +203,7 @@ export interface Explanation {
 /** Step-by-step breakdown of modelProb for the match page. Built from the same
  *  functions as the live model, so finalProbA always equals modelProb(...). */
 export function explainPrediction(r: Ratings, h2h: H2HMap, m: PSMatch, cfg: ModelConfig = V2_CONFIG): Explanation | null {
-  const p = predict(r, m, cfg)
+  const p = predict(r, canonicalMatch(m), cfg)
   if (!p) return null
   const he = h2h.get(pairKey(p.teamA.id, p.teamB.id))
   const aWins = he ? (p.teamA.id === he.loId ? he.loWins : he.hiWins) : 0

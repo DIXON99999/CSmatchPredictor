@@ -8,8 +8,8 @@ import type { StageMatch } from './bracketGraph'
 import { emptyPicks, type Picks } from './pickemRules'
 import { swissState, roundOf } from './swissPools'
 
-/** odds[a][b] = [P(a beats b) in a Bo1, … in a Bo3] */
-export type PairOdds = Record<string, Record<string, [number, number]>>
+/** odds[a][b] = [P(a beats b) in a Bo1, … in a Bo3, … in a Bo5] */
+export type PairOdds = Record<string, Record<string, [number, number, number?]>>
 
 export interface Chances { p30: number; pAdv: number; p03: number }
 

@@ -154,7 +154,7 @@ function Why({ d }: { d: Detail }) {
     {
       label: `Best of ${e.bo}`,
       value: pct(f(e.seriesProbA)),
-      note: e.bo > 1 ? 'Longer series favour the stronger team' : 'Single map — no series effect',
+      note: e.bo > 1 ? 'Longer series favour the stronger team, a bit less than map odds alone suggest' : 'Single map — no series effect',
     },
     {
       label: 'Head-to-head',

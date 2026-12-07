@@ -1,4 +1,4 @@
-// The odds behind the model's Swiss Pick'em (pure). They must come from ratings
+// The odds behind the model's Pick'em, Swiss and playoffs (pure). They must come from ratings
 // as they stood before the stage began: ratings move with every result, so odds
 // read later would let the stage's own matches change the model's picks.
 //
@@ -9,8 +9,9 @@ import { applyMatch, type ModelConfig, type Ratings } from './elo.js'
 import { modelProb, recordH2H, type H2HMap, type StageMatch } from './logic.js'
 import type { PSMatch } from './pandascore.js'
 
-/** odds[a][b] = [P(a beats b) in a Bo1, … in a Bo3] */
-export type PairOdds = Record<string, Record<string, [number, number]>>
+/** odds[a][b] = [P(a beats b) in a Bo1, … in a Bo3, … in a Bo5]. Snapshots
+ *  locked before playoff picks existed have no Bo5 number. */
+export type PairOdds = Record<string, Record<string, [number, number, number?]>>
 
 export const stageTeamIds = (matches: StageMatch[]): number[] =>
   [...new Set(matches.flatMap((m) => m.teams.map((t) => t.id)))]
@@ -41,8 +42,9 @@ export function pairOdds(r: Ratings, h2h: H2HMap, ids: number[], cfg: ModelConfi
     if (a >= b) continue
     const p1 = modelProb(r, h2h, stub(a, b, 1), cfg)?.probA ?? 0.5
     const p3 = modelProb(r, h2h, stub(a, b, 3), cfg)?.probA ?? 0.5
-    ;(out[a] ??= {})[b] = [p1, p3]
-    ;(out[b] ??= {})[a] = [1 - p1, 1 - p3]
+    const p5 = modelProb(r, h2h, stub(a, b, 5), cfg)?.probA ?? 0.5
+    ;(out[a] ??= {})[b] = [p1, p3, p5]
+    ;(out[b] ??= {})[a] = [1 - p1, 1 - p3, 1 - p5]
   }
   return out
 }

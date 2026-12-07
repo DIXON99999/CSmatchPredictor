@@ -3,7 +3,7 @@
 CS2 match-prediction site. Living document: update **Status** and tick items off
 as work lands, so any session (human or Claude) can pick up where we left off.
 
-_Last updated: 2026-12-02_
+_Last updated: 2026-12-07_
 
 ## Status
 
@@ -16,12 +16,13 @@ _Last updated: 2026-12-02_
   animated replay of the latest results, **Reports tab** (one report per
   Melbourne day: record vs expected, rule-based "why" per upset, creator
   Pick'em busts/hits).
-- **Model:** `elo-v4` (live since 2026-11-21: v3 + region strength offsets;
+- **Model:** `elo-v5` (live since 2026-12-07: v4 + Bo3+ series odds shrunk toward
+  50%; CONFIRM log-loss 0.6299, 64.8%). Previously `elo-v4` (from 2026-11-21: v3 + region strength offsets;
   CONFIRM 64.7%, log-loss 0.6323). Previously `elo-v3` (live since 2026-11-16) = v2 map-Elo + head-to-head, plus
   provisional K (a team's first 10 matches move its rating 2.5× faster).
   Backtest (last 3,674 matches, never used for tuning): **64.2%** (v2 63.0%),
   tier-1 64.1% (v2 62.0%), Brier 0.2226 (v2 0.2243). Registry: `backend/src/predict/model.ts`.
-- **Next up:** nothing queued — options: predictor v4 ideas (see step 1, e.g. forfeits in H2H), a map
+- **Next up:** nothing else queued — options: predictor v4 ideas (see step 1, e.g. forfeits in H2H), a map
   data source (Later), merging `prediction-site` → `main` via PR.
   **Watching (no change yet):** tier-2 ("Other") went 16/40 (40%) over 17–23 Nov
   vs ~65% avg confidence. Mostly two clusters: Stake Ranked Ep 6 (4/13 —
@@ -143,12 +144,55 @@ _Last updated: 2026-12-02_
 
 ## Done
 
+- 2026-12-07 — **Playoff bracket is a simulator** like the Swiss one: click a team
+  in the bracket (or its logo in the panel) and it moves on, with odds for the
+  simulated pairing; real results override; Pick'em freezes at the first match.
+  State in `usePlayoffSim.ts` (`csodds.playoffsim.<stage>` / `playoffpick.<stage>`).
+
+- 2026-12-07 — **Predictor v5 (`elo-v5`) = v4 + `series.shrink` 0.75** (Bo3+
+  series log-odds × 0.75, before head-to-head; `elo.temperSeries`). Compounding
+  map odds as if maps were independent overrated favourites; Bo1 was fine.
+  History cache to 15 Nov: TUNE log-loss −0.0045, CONFIRM 0.6323 → 0.6299, tier-1
+  0.6449 → 0.6412. Bo5 has too few matches to tune separately. Shipped before the
+  Major playoffs locked. **Rename warning** now fires for any tier-1 team with
+  under 10 matches (`logic.thinHistory`), not only zero: BB Team had 3. It only
+  prints in the backend window.
+
+- 2026-12-07 — **Playoff Pick'em panel** above single-elimination brackets
+  (`PlayoffPicks.tsx`; `playoffPickem.ts` + `playoffOdds.ts`, tested): your picks
+  (click logos, saved in the browser, frozen at the first match), then a line each
+  for you / model / pundits, rounds colour coded. `stage_odds` now covers bracket
+  stages too, with a Bo5 number. **Pundit playoff picks go in `PLAYOFF_PICKS`**
+  (`creatorPicks.ts`, empty until the user uploads them; text format in
+  `pickems/README.md`). Daily reports grade them too (`playoffSection`; bracket
+  logic shared with the page in `backend/src/predict/playoffBracket.ts`). Checked
+  with a simulated day only. **If picks arrive after a playoff day has locked,
+  delete that `daily_reports` row so it rebuilds.**
+- 2026-12-07 — **Major Swiss review** (96 matches, replay picks with renames
+  fixed): 59/96 vs 59.7 expected, log-loss 0.672. Live picks 49/77 vs 49.3, but
+  log-loss 0.728, mostly Stage 3's rename mispricings. Tested on top of v4 and
+  **not adopted**: forfeits out of H2H, LAN rating, tier-weighted K, rating
+  scale, base K, H2H weight, region K, provisional K, inactivity. `backtest.ts`
+  now applies team renames like the backfill does.
+
+- 2026-12-05 — **"Unmatched: BetBoom Team, 1WIN"** on Stage 3 pundit picks:
+  PandaScore renamed both mid-stage (BB Team, new id 139564; THE ONE). Picks now
+  match any name a team has gone by (`teamIdByName` / `SAME_TEAM` in
+  `creatorPicks.ts`); added alias BetBoom Team → BB Team (it had been rated on 3
+  games) + full backfill; rebuilt the 4 Dec report. The locked Stage 3 odds
+  (`stage_odds` 22475) were last rebuilt before that alias, so they still
+  underrate BB Team.
+
+- 2026-12-03 — **Fixed: 1WIN priced as a new 1500 team in Stage 3.** PandaScore
+  listed it under the old pre-rename id again, and only the history replay
+  applied `teamAliases`. Now `modelProb` / `explainPrediction` price under the
+  current id (keeping the listed id on the result), and the rating, h2h, match
+  page and report lookups use it too. The locked Stage 3 Pick'em odds were
+  rebuilt (row deleted + full backfill, replayed to the stage's start). Not
+  rewritten: the finished Aurora vs 1WIN live pick (98%, lost).
+
 - 2026-12-02 — **Stage 3 creator Pick'ems** added (9: AustinCS, Banks, Hawka,
-  kingT, Mauisnake, teddcs, Thorin, dusT, fl0m). Only AustinCS and dusT have
-  0–3 picks: the other seven screenshots are cut off above that box, so `'03'`
-  is `[]` until fuller screenshots arrive. Until then those seven show 8 picks,
-  and the reports' "can't pass" status could be wrong for them late in the
-  stage (2 possible correct picks are missing).
+  kingT, Mauisnake, teddcs, Thorin, dusT, fl0m). 0–3 picks filled in 3 Dec.
 
 - 2026-11-28 — **Stage 2 creator Pick'ems** added (9: the Stage 1 group minus
   teddcs, plus AustinCS and Launders). Checked Stage 1 (33/33) and Stage 2

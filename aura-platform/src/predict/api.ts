@@ -120,14 +120,14 @@ export interface EventBracket {
   stages: BracketStage[]
   /** model probability per match, keyed by team id (pre-match; live odds while running) */
   probs: Record<string, Record<string, number>>
-  /** Swiss stages, keyed by tournament id: the odds behind the model's Pick'em */
+  /** keyed by tournament id: the odds behind the model's Pick'em */
   stageOdds?: Record<string, StageOdds>
   /** model version behind `probs` */
   model?: string
 }
 export interface StageOdds {
-  /** P(row team beats column team) as [Bo1, Bo3] for every pairing */
-  odds: Record<string, Record<string, [number, number]>>
+  /** P(row team beats column team) as [Bo1, Bo3, Bo5] for every pairing */
+  odds: Record<string, Record<string, [number, number, number?]>>
   /** model version and the time of the ratings behind `odds` */
   model: string; asOf: string
   /** frozen because the stage has started */
@@ -153,7 +153,7 @@ export const getBracket = (serieId: string) => get<EventBracket>(`/predictions/e
 export const getBrackets = () => get<BracketEvent[]>('/predictions/brackets')
 
 // ── Daily reports (built by the backend: backend/src/predict/dailyReport.ts) ──
-export type PickZone = '30' | 'adv' | '03'
+export type PickZone = '30' | 'adv' | '03' | 'qf' | 'sf' | 'champ'
 export interface ReportTeam { id: string; name: string; logo: string | null; score: number | null }
 export interface ReportMatch {
   matchId: string; finishedAt: string | null; name: string | null
@@ -175,8 +175,11 @@ export interface CreatorStanding {
   who: string; correct: number; wrong: number; pending: number
   todayCorrect: number; todayWrong: number
   status: 'passed' | 'out' | 'alive'; statusNew: boolean; unknown: string[]
+  /** playoffs only */
+  champion?: { team: string; logo: string | null; grade: 'correct' | 'wrong' | 'pending' } | null
 }
 export interface PickemSection {
+  playoffs?: boolean
   serieId: string; tournamentId: string; league: string | null; serie: string | null; stage: string
   lines: string[]; changes: PickemChange[]; standings: CreatorStanding[]
 }

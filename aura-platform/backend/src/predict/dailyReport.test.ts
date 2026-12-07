@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
   dayStart, dayEnd, addDays, isDayFinal, daysToBuild, teamFacts, headToHead, upsetReasons, callNote,
-  matchContext, pickGrade, pickemSection, buildDailyReport, needsFacts, poss, SETTLE_GRACE_MS,
+  matchContext, pickGrade, pickemSection, playoffSection, buildDailyReport, needsFacts, poss, SETTLE_GRACE_MS,
   type LogRow, type MatchFacts, type ReportRow, type StageInput, type TeamFacts,
 } from './dailyReport'
 import { grade } from './reportStats'
@@ -256,5 +256,52 @@ describe('buildDailyReport', () => {
     expect(needsFacts(result({ tier: 'c', winner_id: 10 }))).toBe(false)
     expect(needsFacts(result({ tier: 'c' }))).toBe(true)
     expect(needsFacts(result({ tier: 'c', forfeit: true }))).toBe(false)
+  })
+})
+
+describe('playoff Pick\'em', () => {
+  const team = (id: number, name: string) => ({ id, name, logo: null })
+  const A = team(1, 'FURIA'), B = team(2, 'Spirit'), C = team(3, 'THE ONE'), D = team(4, 'Vitality')
+  const game = (id: number, teams: StageMatch['teams'], prev: number[], winner?: number, endAt?: string): StageMatch => ({
+    id, name: `M${id}`, status: winner ? 'finished' : 'not_started', scheduledAt: endAt ?? null, endAt: endAt ?? null, bo: 3,
+    winnerId: winner ?? null, forfeit: false, prev: prev.map((matchId) => ({ type: 'winner' as const, matchId })), teams,
+    scores: winner ? Object.fromEntries(teams.map((t) => [t.id, t.id === winner ? 2 : 0])) : {},
+  })
+  const stage: StageInput = {
+    serieId: '11176', tournamentId: '22476', league: 'PGL Major', serie: 'Singapore 2026', name: 'Playoffs', hasBracket: true,
+    matches: [
+      game(1, [A, B], [], 2, '2026-12-11T12:00:00Z'),
+      game(2, [C, D], [], 4, '2026-12-11T10:00:00Z'),
+      game(3, [B, D], [1, 2], 4, '2026-12-12T10:00:00Z'),
+    ],
+  }
+  const picks = [
+    { who: 'fl0m', serie: '11176', stage: 'Playoffs', qf: [], sf: ['FURIA', 'Vitality'], champion: 'FURIA' },
+    { who: 'Hawka', serie: '11176', stage: 'Playoffs', qf: [], sf: ['Spirit', 'Nobody'], champion: 'Vitality' },
+  ]
+  const day = (d: string) => [dayStart(d).getTime(), dayEnd(d).getTime()] as const
+
+  test('a knockout busts every later pick of that team on the day', () => {
+    const s = playoffSection(stage, picks, ...day('2026-12-11'))!
+    const furia = s.changes.find((c) => c.team === 'FURIA')!
+    expect(furia.fate).toBe('out in the semifinals')
+    expect(furia.busted).toEqual([{ who: 'fl0m', zone: 'sf' }, { who: 'fl0m', zone: 'champ' }])
+    expect(s.lines).toContain('FURIA out in the semifinals: busts the semifinal pick of fl0m and the champion pick of fl0m.')
+    expect(s.lines).toContain("fl0m's champion pick is out (FURIA).")
+  })
+
+  test('standings, champion picks and unmatched names', () => {
+    const s = playoffSection(stage, picks, ...day('2026-12-12'))!
+    const hawka = s.standings.find((x) => x.who === 'Hawka')!
+    expect(hawka).toMatchObject({ correct: 2, wrong: 0, todayCorrect: 1, unknown: ['Nobody'] })
+    expect(hawka.champion).toMatchObject({ team: 'Vitality', grade: 'correct' })
+    expect(s.lines).toContain('Hawka called the champion (Vitality).')
+    expect(s.standings.find((x) => x.who === 'fl0m')!.champion!.grade).toBe('wrong')
+  })
+
+  test('nothing without picks or results that day, or for a Swiss stage', () => {
+    expect(playoffSection(stage, [], ...day('2026-12-11'))).toBeNull()
+    expect(playoffSection(stage, picks, ...day('2026-12-14'))).toBeNull()
+    expect(playoffSection({ ...stage, hasBracket: false }, picks, ...day('2026-12-11'))).toBeNull()
   })
 })

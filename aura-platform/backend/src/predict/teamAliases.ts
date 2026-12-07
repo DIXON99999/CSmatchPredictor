@@ -3,6 +3,9 @@
 // history, so the model rates it as a brand-new 1500 team. Matches played under
 // the old id are counted for the new one: ratings, head-to-head and the match
 // log all carry over. Old matches keep the old team name in the match log.
+// PandaScore can also go back to listing a team under its old id (1WIN at the
+// Major's Stage 3), so every ratings / head-to-head / match-log lookup has to
+// go through canonicalId too, not just the history replay.
 //
 // Add an entry when a known team shows up "unrated" (ingest logs a warning for
 // tier-1 teams with no history).
@@ -14,6 +17,7 @@ export const TEAM_ALIASES: TeamAlias[] = [
   { from: 133719, to: 139565, note: 'PARIVISION → PVISION (Nov 2026)' },
   { from: 135177, to: 139562, note: 'BC.Game Esports → GOSH (Nov 2026)' },
   { from: 126944, to: 139563, note: '1WIN → THE ONE (Nov 2026)' },
+  { from: 133458, to: 139564, note: 'BetBoom Team → BB Team (Dec 2026)' },
 ]
 
 const MAP = new Map(TEAM_ALIASES.map((a) => [a.from, a.to]))
@@ -23,6 +27,12 @@ export function canonicalId(id: number, map: Map<number, number> = MAP): number 
   const seen = new Set<number>()
   while (map.has(id) && !seen.has(id)) { seen.add(id); id = map.get(id)! }
   return id
+}
+
+/** The ids plus their current ones — what to load from the ratings tables for
+ *  matches that may still carry an old id. */
+export function withCanonicalIds(ids: number[], map: Map<number, number> = MAP): number[] {
+  return [...new Set(ids.flatMap((id) => [id, canonicalId(id, map)]))]
 }
 
 /** The match with every old team id replaced by the current one. Returns the

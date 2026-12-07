@@ -15,7 +15,7 @@ import { applyMatch, isLan, regionOffsets, type Ratings } from './elo.js'
 import { CURRENT_MODEL } from './model.js'
 import { canonicalMatch, TEAM_ALIASES } from './teamAliases.js'
 import {
-  pairKey, modelProb, recordH2H, isTier1, isLoggable, shouldShow, scoreOf, staleUpcomingIds, settleKeepPaging, backfillDue, liveStateFrom, liveProbA, teamLogo,
+  pairKey, modelProb, recordH2H, isTier1, isLoggable, shouldShow, scoreOf, staleUpcomingIds, thinHistory, settleKeepPaging, backfillDue, liveStateFrom, liveProbA, teamLogo,
   toStageMatch, stageNeedsRefresh, placeholderTeams, type H2HMap, type StageMatch,
 } from './logic.js'
 import { pairOdds, replayStageOdds, coversTeams, stageStart, stageStarted, stageTeamIds, type PairOdds, type ReplayStage } from './stageOdds.js'
@@ -323,11 +323,11 @@ async function saveH2H(h: H2HMap) {
   }
 }
 
-/** Keep each Swiss stage's Pick'em odds: snapshot current ratings until it
+/** Keep each stage's Pick'em odds (Swiss and playoffs): snapshot current ratings until it
  *  starts, then leave them alone. A started stage with no snapshot is rebuilt
  *  from `history` (backfill only), replayed up to the stage's start. */
 async function lockStageOdds(history?: PSMatch[]) {
-  const stages = (await pool.query(`SELECT tournament_id, matches FROM event_stages WHERE NOT has_bracket`)).rows
+  const stages = (await pool.query(`SELECT tournament_id, matches FROM event_stages`)).rows
   const stored = new Map<number, PairOdds>(
     (await pool.query(`SELECT tournament_id, odds FROM stage_odds`)).rows.map((r) => [Number(r.tournament_id), r.odds]))
   const upcomingStages: ReplayStage[] = []
@@ -549,13 +549,12 @@ async function predictUpcoming(r: Ratings) {
   let tbd = 0
   let skipped = 0
   const written: number[] = []
-  const unrated = new Map<number, string>()
+  const thin = new Map<number, string>()
   for (const m of ms) {
     if (!shouldShow(m)) { skipped++; continue }
     const logoOf = (id: number) => teamLogo((m.opponents || []).find((o) => o.opponent?.id === id)?.opponent)
     const p = modelProb(r, h2h, m, MODEL_CONFIG)
-    // a tier-1 team with no history is usually a rename PandaScore gave a new id
-    if (p && isTier1(m)) for (const t of [p.teamA, p.teamB]) if (t.games === 0) unrated.set(t.id, t.name)
+    if (p && isTier1(m)) for (const t of thinHistory([p.teamA, p.teamB])) thin.set(t.id, `${t.name} (id ${t.id}, ${t.games} matches)`)
     if (!p) {
       // teams not decided yet — keep tier-1 placeholders ("TBD vs TBD")
       if (!isTier1(m)) continue
@@ -619,7 +618,7 @@ async function predictUpcoming(r: Ratings) {
   )).rows.map((r) => ({ matchId: Number(r.match_id), scheduledAt: r.scheduled_at }))
   const stale = staleUpcomingIds(stored, written)
   if (stale.length) await pool.query(`DELETE FROM predictions WHERE match_id = ANY($1::bigint[])`, [stale])
-  if (unrated.size) console.warn(`[predict] tier-1 teams with no match history (renamed? add to teamAliases.ts): ${[...unrated].map(([id, name]) => `${name} (${id})`).join(', ')}`)
+  if (thin.size) console.warn(`[predict] tier-1 teams with very little match history (renamed? add to teamAliases.ts): ${[...thin.values()].join(', ')}`)
   console.log(`[predict] wrote ${n} upcoming predictions + ${tbd} TBD placeholders (skipped ${skipped} no-name matchups)`)
 
   // show the soonest 12

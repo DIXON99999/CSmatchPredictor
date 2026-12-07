@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
   h2hAdjust, H2H_MAX_WEIGHT, pairKey, modelProb, teamPopular, isTier1, shouldShow,
-  scoreOf, staleUpcomingIds, orientProbA, settleKeepPaging, backfillDue, SETTLE_MAX_PAGES, placeholderTeams, type H2HMap,
+  scoreOf, staleUpcomingIds, orientProbA, settleKeepPaging, backfillDue, SETTLE_MAX_PAGES, placeholderTeams, type H2HMap, thinHistory, THIN_HISTORY,
 } from './logic'
 import type { Ratings } from './elo'
 import type { PSMatch } from './pandascore'
@@ -187,5 +187,12 @@ describe('placeholderTeams', () => {
   test('null while either side is unknown', () => {
     expect(placeholderTeams({ opponents: [{ type: 'Team', opponent: { id: 1, name: 'MIBR' } }] })).toBeNull()
     expect(placeholderTeams({ opponents: [] })).toBeNull()
+  })
+})
+
+describe('teams the model barely knows', () => {
+  test('flags a renamed team that has only a few matches, not just none', () => {
+    const teams = [{ name: 'BB Team', games: 3 }, { name: 'New', games: 0 }, { name: 'Settled', games: THIN_HISTORY }]
+    expect(thinHistory(teams).map((t) => t.name)).toEqual(['BB Team', 'New'])
   })
 })

@@ -14,7 +14,12 @@ import { usePoll } from './usePoll'
 /** A moment inside the Melbourne day (midday-ish), for the date helpers. */
 const dayIso = (day: string) => `${day}T02:00:00Z`
 const pct = (x: number) => `${Math.round(x * 100)}%`
-const ZONE: Record<PickZone, string> = { '30': '3–0', adv: 'ADV', '03': '0–3' }
+const ZONE: Record<PickZone, string> = { '30': '3–0', adv: 'ADV', '03': '0–3', qf: 'QF', sf: 'SF', champ: '🏆' }
+
+/** One chip per creator: a knockout can bust several of their picks at once. */
+const byCreator = (xs: { who: string; zone: PickZone }[]) =>
+  [...new Set(xs.map((x) => x.who))].map((who) => ({ who, zones: xs.filter((x) => x.who === who).map((x) => ZONE[x.zone]).join(' · ') }))
+const CHAMPION_TONE = { correct: 'text-emerald-300', wrong: 'text-rose-400 line-through', pending: 'text-neutral-200' }
 
 function recordTone(r: ReportRecord): string {
   if (!r.n) return 'text-neutral-500'
@@ -148,6 +153,7 @@ const STATUS: Record<CreatorStanding['status'], { label: string; cls: string }> 
 }
 
 function PickemCard({ p }: { p: PickemSection }) {
+  const verdicts = p.lines.filter((l) => /passed the stage|no longer reach|champion pick is out|called the champion/.test(l))
   return (
     <div className="rounded-2xl bg-white/[0.035] p-4">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
@@ -173,14 +179,14 @@ function PickemCard({ p }: { p: PickemSection }) {
                 </div>
                 {(c.busted.length > 0 || c.hit.length > 0) && (
                   <div className="mt-1 flex flex-wrap gap-1.5">
-                    {c.busted.map((b) => (
-                      <span key={`b${b.who}${b.zone}`} className="rounded-md bg-rose-500/15 px-1.5 py-0.5 text-[11px] font-medium text-rose-300">
-                        ✗ {b.who} <span className="text-rose-400/70">{ZONE[b.zone]}</span>
+                    {byCreator(c.busted).map((b) => (
+                      <span key={`b${b.who}`} className="rounded-md bg-rose-500/15 px-1.5 py-0.5 text-[11px] font-medium text-rose-300">
+                        ✗ {b.who} <span className="text-rose-400/70">{b.zones}</span>
                       </span>
                     ))}
-                    {c.hit.map((h) => (
-                      <span key={`h${h.who}${h.zone}`} className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-300">
-                        ✓ {h.who} <span className="text-emerald-400/70">{ZONE[h.zone]}</span>
+                    {byCreator(c.hit).map((h) => (
+                      <span key={`h${h.who}`} className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-300">
+                        ✓ {h.who} <span className="text-emerald-400/70">{h.zones}</span>
                       </span>
                     ))}
                   </div>
@@ -191,9 +197,9 @@ function PickemCard({ p }: { p: PickemSection }) {
         </div>
       )}
 
-      {p.lines.some((l) => /passed the stage|no longer reach/.test(l)) && (
+      {verdicts.length > 0 && (
         <ul className="mt-3 space-y-1 text-sm text-neutral-300">
-          {p.lines.filter((l) => /passed the stage|no longer reach/.test(l)).map((l) => <li key={l}>{l}</li>)}
+          {verdicts.map((l) => <li key={l}>{l}</li>)}
         </ul>
       )}
 
@@ -206,7 +212,7 @@ function PickemCard({ p }: { p: PickemSection }) {
               <th className="pb-1.5 pr-3 text-right font-semibold">Wrong</th>
               <th className="pb-1.5 pr-3 text-right font-semibold">Open</th>
               <th className="pb-1.5 pr-3 text-right font-semibold">This day</th>
-              <th className="pb-1.5 font-semibold" />
+              <th className={`pb-1.5 font-semibold ${p.playoffs ? 'text-right' : ''}`}>{p.playoffs ? 'Champion pick' : ''}</th>
             </tr>
           </thead>
           <tbody className="tabular-nums">
@@ -225,15 +231,22 @@ function PickemCard({ p }: { p: PickemSection }) {
                   {!s.todayCorrect && !s.todayWrong && <span className="text-neutral-600">—</span>}
                 </td>
                 <td className="py-1.5 text-right">
-                  <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${STATUS[s.status].cls}`}>
-                    {STATUS[s.status].label}{s.statusNew && s.status !== 'alive' ? ' today' : ''}
-                  </span>
+                  {!p.playoffs ? (
+                    <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${STATUS[s.status].cls}`}>
+                      {STATUS[s.status].label}{s.statusNew && s.status !== 'alive' ? ' today' : ''}
+                    </span>
+                  ) : s.champion ? (
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold">
+                      <TeamLogo name={s.champion.team} logo={s.champion.logo} size={18} />
+                      <span className={CHAMPION_TONE[s.champion.grade]}>{s.champion.team}</span>
+                    </span>
+                  ) : <span className="text-neutral-600">—</span>}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-        <p className="mt-2 text-[11px] text-neutral-600">5 correct picks pass the stage. Picks are from creators' posted Pick'ems.</p>
+        <p className="mt-2 text-[11px] text-neutral-600">{p.playoffs ? '' : '5 correct picks pass the stage. '}Picks are from creators' posted Pick'ems.</p>
       </div>
     </div>
   )

@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { pool } from '../db/index.js'
 import { orientProbA, explainPrediction, formString, pairKey, modelProb, type H2HMap } from '../predict/logic.js'
+import { canonicalId, withCanonicalIds } from '../predict/teamAliases.js'
 import { CURRENT_MODEL, MODELS } from '../predict/model.js'
 import { START, type Rating, type Ratings } from '../predict/elo.js'
 import { pairOdds, servedOdds, stageTeamIds, type ServedOdds, type StoredOdds } from '../predict/stageOdds.js'
@@ -189,6 +190,8 @@ app.get('/reports', async (c) => {
 const RECENT = 10
 const TREND = 30
 
+const currentId = (teamId: string) => String(canonicalId(Number(teamId)))
+
 /** A match_log row seen from `teamId`'s side. */
 function fromSide(row: any, teamId: string) {
   const isA = String(row.team_a_id) === teamId
@@ -208,7 +211,8 @@ function fromSide(row: any, teamId: string) {
   }
 }
 
-async function teamDetail(teamId: string, fallback: { name: string | null; logo: string | null }, excludeMatch: number) {
+async function teamDetail(rawId: string, fallback: { name: string | null; logo: string | null }, excludeMatch: number) {
+  const teamId = currentId(rawId) // ratings and match_log are stored under it
   const rating = (await pool.query(`SELECT name, map_elo, games, logo FROM team_ratings WHERE team_id=$1`, [teamId])).rows[0]
   const rank = rating && rating.games >= 20
     ? (await pool.query(`SELECT COUNT(*)::int + 1 AS rank FROM team_ratings WHERE games >= 20 AND map_elo > $1`, [rating.map_elo])).rows[0].rank
@@ -220,7 +224,7 @@ async function teamDetail(teamId: string, fallback: { name: string | null; logo:
   )).rows.map((row) => fromSide(row, teamId))
   const recent = log.slice(0, RECENT)
   return {
-    id: teamId,
+    id: rawId,
     // the match's own name first: a renamed team's rating row can still carry the old name
     name: fallback.name ?? rating?.name,
     logo: fallback.logo ?? rating?.logo ?? null,
@@ -272,11 +276,12 @@ app.get('/match/:id', async (c) => {
   // head-to-head from the match log (all meetings, newest first)
   let h2h = null
   if (aId && bId) {
+    const [curA, curB] = [currentId(aId), currentId(bId)]
     const rows = (await pool.query(
       `SELECT * FROM match_log WHERE ((team_a_id=$1 AND team_b_id=$2) OR (team_a_id=$2 AND team_b_id=$1)) AND match_id <> $3
        ORDER BY played_at DESC`,
-      [aId, bId, id]
-    )).rows.map((row) => fromSide(row, aId))
+      [curA, curB, id]
+    )).rows.map((row) => fromSide(row, curA))
     h2h = {
       aWins: rows.filter((x) => x.won).length,
       bWins: rows.filter((x) => !x.won).length,
@@ -288,11 +293,12 @@ app.get('/match/:id', async (c) => {
   let explain = null
   if (!finished && aId && bId) {
     const r: Ratings = new Map()
-    for (const row of (await pool.query(`SELECT ${RATING_COLS} FROM team_ratings WHERE team_id = ANY($1::bigint[])`, [[aId, bId]])).rows)
+    for (const row of (await pool.query(`SELECT ${RATING_COLS} FROM team_ratings WHERE team_id = ANY($1::bigint[])`, [withCanonicalIds([Number(aId), Number(bId)])])).rows)
       r.set(Number(row.team_id), ratingOf(row))
     const h: H2HMap = new Map()
-    const hr = (await pool.query(`SELECT lo_id, hi_id, lo_wins, hi_wins FROM h2h WHERE pair_key=$1`, [pairKey(Number(aId), Number(bId))])).rows[0]
-    if (hr) h.set(pairKey(Number(aId), Number(bId)), { loId: Number(hr.lo_id), hiId: Number(hr.hi_id), loWins: hr.lo_wins, hiWins: hr.hi_wins })
+    const key = pairKey(canonicalId(Number(aId)), canonicalId(Number(bId)))
+    const hr = (await pool.query(`SELECT lo_id, hi_id, lo_wins, hi_wins FROM h2h WHERE pair_key=$1`, [key])).rows[0]
+    if (hr) h.set(key, { loId: Number(hr.lo_id), hiId: Number(hr.hi_id), loWins: hr.lo_wins, hiWins: hr.hi_wins })
     const stub = {
       id, name: src.name, status: 'not_started', winner_id: null, begin_at: null,
       scheduled_at: p?.scheduled_at ? new Date(p.scheduled_at).toISOString() : null,
@@ -379,12 +385,12 @@ app.get('/events/:serieId/bracket', async (c) => {
   )).rows) put(r.match_id, r.team_a_id, r.team_b_id, r.replay_prob_a)
   return c.json({
     serieId: String(serieId), league: rows[0].league, serie: rows[0].serie,
-    stages: rows.map(stageOut), probs, stageOdds: await stageOddsOf(rows.filter((r) => !r.has_bracket)),
+    stages: rows.map(stageOut), probs, stageOdds: await stageOddsOf(rows),
     model: CURRENT_MODEL.version,
   })
 })
 
-/** The odds behind the model's Pick'em, per Swiss stage: the snapshot frozen
+/** The odds behind the model's Pick'em, per stage: the snapshot frozen
  *  at the stage's start, or current odds if it hasn't started (stageOdds.ts). */
 async function stageOddsOf(stages: any[]): Promise<Record<string, ServedOdds>> {
   const out: Record<string, ServedOdds> = {}
@@ -395,7 +401,7 @@ async function stageOddsOf(stages: any[]): Promise<Record<string, ServedOdds>> {
   ).catch(() => ({ rows: [] as any[] }))).rows.map((r) => [
     String(r.tournament_id), { odds: r.odds, model: r.model_version, asOf: r.as_of.toISOString() },
   ]))
-  const ids = [...new Set(stages.flatMap((s) => stageTeamIds(s.matches || [])))]
+  const ids = withCanonicalIds(stages.flatMap((s) => stageTeamIds(s.matches || [])))
   const r: Ratings = new Map()
   for (const row of (await pool.query(`SELECT ${RATING_COLS} FROM team_ratings WHERE team_id = ANY($1::bigint[])`, [ids])).rows)
     r.set(Number(row.team_id), ratingOf(row))

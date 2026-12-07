@@ -32,6 +32,11 @@ export const V3_CONFIG: ModelConfig = { ...V2_CONFIG, provisional: { games: 10, 
  *  won ~31%. One learned offset per region, updated only by cross-region maps. */
 export const V4_CONFIG: ModelConfig = { ...V3_CONFIG, region: { k: 2 } }
 
+/** v5 = v4 + less confident best-of-3 / best-of-5 odds (log-odds × 0.75, before
+ *  head-to-head). Compounding map odds as if maps were independent overrated
+ *  favourites: tier-1 picks of 80%+ won 70% of the time. Best-of-1 was fine. */
+export const V5_CONFIG: ModelConfig = { ...V4_CONFIG, series: { shrink: 0.75 } }
+
 export const MODELS: ModelInfo[] = [
   {
     version: 'map-elo-h2h-v2',
@@ -50,6 +55,12 @@ export const MODELS: ModelInfo[] = [
     summary: 'v3 + region strength (fixes overrated non-European pools)',
     config: V4_CONFIG,
     backtest: { logLoss: 0.6323, brier: 0.2214, accuracy: 0.647, n: 3674, tier1Accuracy: 0.641, tier1N: 245 },
+  },
+  {
+    version: 'elo-v5',
+    summary: 'v4 + less overconfident best-of-3 and best-of-5 odds',
+    config: V5_CONFIG,
+    backtest: { logLoss: 0.6299, brier: 0.2205, accuracy: 0.648, n: 3674, tier1Accuracy: 0.645, tier1N: 245 },
   },
 ]
 

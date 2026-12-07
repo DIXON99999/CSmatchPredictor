@@ -3,9 +3,11 @@
 // only), and which creators' Pick'em picks the day's results settled.
 // DB side + storage: reports.ts. Grading matches the History tab (reportStats.grade).
 import { grade, summarize, isTier1Tier, type ResultRow, type Graded } from './reportStats.js'
-import { matchProbFromMap } from './elo.js'
+import { matchProbFromMap, temperSeries } from './elo.js'
+import { CURRENT_MODEL } from './model.js'
 import type { StageMatch } from './logic.js'
-import type { OutsidePick } from './creatorPicks.js'
+import { teamIdByName, type OutsidePick, type PlayoffOutsidePick } from './creatorPicks.js'
+import { playoffRounds, picksFromNames, playoffLists, gradeRound } from './playoffBracket.js'
 
 const TZ = 'Australia/Melbourne'
 const DAY_MS = 86_400_000
@@ -182,7 +184,7 @@ export function upsetReasons(g: Graded, f: MatchFacts | null): string[] {
   const s = sides(g, f)
   const why: string[] = []
   if (g.confidence < COIN_FLIP) why.push(`Close to a coin flip: the model only had ${s.fav} at ${pct(g.confidence)}.`)
-  else if ((r.bo ?? 1) === 1) why.push(`Best-of-one: a single map. ${poss(s.fav)} ${pct(g.confidence)} would have been about ${pct(matchProbFromMap(g.confidence, 3))} over a best-of-three.`)
+  else if ((r.bo ?? 1) === 1) why.push(`Best-of-one: a single map. ${poss(s.fav)} ${pct(g.confidence)} would have been about ${pct(temperSeries(matchProbFromMap(g.confidence, 3), 3, CURRENT_MODEL.config))} over a best-of-three.`)
   if (s.dogF && s.dogF.games < PROVISIONAL_GAMES)
     why.push(`${poss(s.dog)} rating was still provisional (${s.dogF.games} matches on record), so the model may have under-rated them.`)
   if (s.favF && s.favF.games < PROVISIONAL_GAMES)
@@ -277,6 +279,7 @@ export function matchContext(stageName: string, hasBracket: boolean, matches: St
 export type Zone = '30' | 'adv' | '03'
 const ZONES: Zone[] = ['30', 'adv', '03']
 export const ZONE_LABEL: Record<Zone, string> = { '30': '3–0', adv: 'advance', '03': '0–3' }
+export type PlayoffZone = 'qf' | 'sf' | 'champ'
 /** Correct picks needed to pass a Major Pick'em stage. */
 export const PICKEM_PASS = 5
 export type PickGrade = 'correct' | 'wrong' | 'pending'
@@ -310,8 +313,8 @@ export interface PickemChange {
   fate: string | null
   /** today's results for this team, e.g. ["lost to Imperial", "beat 9z"] */
   results: string[]
-  busted: { who: string; zone: Zone }[]
-  hit: { who: string; zone: Zone }[]
+  busted: { who: string; zone: Zone | PlayoffZone }[]
+  hit: { who: string; zone: Zone | PlayoffZone }[]
 }
 export interface CreatorStanding {
   who: string
@@ -325,8 +328,12 @@ export interface CreatorStanding {
   statusNew: boolean
   /** pick names that didn't match a team in the stage */
   unknown: string[]
+  /** playoffs only: their pick for the title, as it stands after the day */
+  champion?: { team: string; logo: string | null; grade: PickGrade } | null
 }
 export interface PickemSection {
+  /** a bracket stage: no pass mark, champion picks instead */
+  playoffs?: boolean
   serieId: string
   tournamentId: string
   league: string | null
@@ -365,7 +372,7 @@ export function pickemSection(stage: StageInput, picks: OutsidePick[], start: nu
 
   const teams = new Map<number, { name: string; logo: string | null }>()
   for (const m of stage.matches) for (const t of m.teams) teams.set(t.id, { name: t.name, logo: t.logo })
-  const byName = new Map([...teams].map(([id, t]) => [t.name.trim().toLowerCase(), id]))
+  const named = [...teams].map(([id, t]) => ({ id, name: t.name }))
 
   const changes = new Map<number, PickemChange>()
   const changeOf = (id: number): PickemChange => {
@@ -391,7 +398,7 @@ export function pickemSection(stage: StageInput, picks: OutsidePick[], start: nu
     const unknown: string[] = []
     for (const zone of ZONES) {
       for (const name of p[zone]) {
-        const id = byName.get(name.trim().toLowerCase())
+        const id = teamIdByName(named, name)
         if (id == null) { unknown.push(name); continue }
         const g0 = pickGrade(zone, before.get(id)), g1 = pickGrade(zone, after.get(id))
         s[g1]++
@@ -415,7 +422,7 @@ export function pickemSection(stage: StageInput, picks: OutsidePick[], start: nu
   const lines: string[] = []
   for (const c of ordered) {
     const what = c.fate ? `${c.team} ${c.fate}` : `${c.team} ${c.results.at(-1) ?? ''}`.trim()
-    const zoneParts = (xs: { who: string; zone: Zone }[]) => ZONES
+    const zoneParts = (xs: PickemChange['hit']) => ZONES
       .map((z) => ({ z, who: xs.filter((x) => x.zone === z).map((x) => x.who) }))
       .filter((x) => x.who.length)
       .map((x) => `the ${ZONE_LABEL[x.z]} pick of ${listNames(x.who)}`)
@@ -431,6 +438,93 @@ export function pickemSection(stage: StageInput, picks: OutsidePick[], start: nu
   return {
     serieId: stage.serieId, tournamentId: stage.tournamentId, league: stage.league, serie: stage.serie,
     stage: stage.name, lines, changes: ordered,
+    standings: standings.sort((x, y) => y.correct - x.correct || x.wrong - y.wrong || x.who.localeCompare(y.who)),
+  }
+}
+
+// ── Playoff Pick'em impact ───────────────────────────────────────────────────
+
+const PLAYOFF_LABEL: Record<PlayoffZone, string> = { qf: 'quarterfinal', sf: 'semifinal', champ: 'champion' }
+const PLAYOFF_ZONES: PlayoffZone[] = ['qf', 'sf', 'champ']
+
+/** The same for a single-elimination stage: who won through, who went out, and
+ *  which creators' picks that settled. A knockout busts every later pick of the
+ *  team at once. */
+export function playoffSection(stage: StageInput, picks: PlayoffOutsidePick[], start: number, end: number): PickemSection | null {
+  if (!stage.hasBracket) return null
+  const mine = picks.filter((p) => p.serie === stage.serieId && p.stage.toLowerCase() === stage.name.toLowerCase())
+  if (!mine.length) return null
+  const rounds = playoffRounds(stage.matches)
+  if (!rounds) return null
+  const n = rounds.length
+  const today = rounds.flat().filter((m) => finished(m) && doneAt(m) >= start && doneAt(m) < end)
+  if (!today.length) return null
+  const asOf = (cut: number) => rounds.map((r) => r.map((m) =>
+    finished(m) && doneAt(m) < cut ? m : { ...m, status: 'not_started', winnerId: null }))
+  const before = asOf(start), after = asOf(end)
+  const zoneOf = (r: number): PlayoffZone => PLAYOFF_ZONES[Math.max(0, 3 - n + r)]
+  const roundName = (r: number) => ['final', 'semifinals', 'quarterfinals'][n - 1 - r] ?? 'opening round'
+
+  const teams = rounds[0].flatMap((m) => m.teams)
+  const teamById = new Map(teams.map((t) => [t.id, t]))
+
+  const changes = new Map<number, PickemChange>()
+  for (const m of [...today].sort((x, y) => doneAt(x) - doneAt(y))) {
+    const r = rounds.findIndex((round) => round.includes(m))
+    for (const t of m.teams) {
+      const opp = m.teams.find((o) => o.id !== t.id)
+      const won = t.id === m.winnerId
+      changes.set(t.id, {
+        team: t.name, logo: t.logo,
+        record: `${m.scores[String(t.id)] ?? 0}–${m.scores[String(opp?.id)] ?? 0}`,
+        fate: r === n - 1 ? (won ? 'won the title' : 'runner-up')
+          : won ? `into the ${roundName(r + 1)}` : `out in the ${roundName(r)}`,
+        results: [`${won ? 'beat' : 'lost to'} ${opp?.name ?? '?'}`],
+        busted: [], hit: [],
+      })
+    }
+  }
+
+  const titleLines: string[] = []
+  const standings: CreatorStanding[] = mine.map((p) => {
+    const { picks: mineByRound, rejected } = picksFromNames(rounds, playoffLists(p, n), (name) => teamIdByName(teams, name))
+    const s = { correct: 0, wrong: 0, pending: 0, todayCorrect: 0, todayWrong: 0 }
+    mineByRound.forEach((round, r) => round.forEach((id) => {
+      if (id == null) return
+      const g0 = gradeRound(before, r, id), g1 = gradeRound(after, r, id)
+      s[g1]++
+      if (g0 !== 'pending' || g1 === 'pending') return
+      // a team knocked out earlier has no change today; its picks were settled then
+      const c = changes.get(id)
+      if (g1 === 'wrong') { s.todayWrong++; c?.busted.push({ who: p.who, zone: zoneOf(r) }) }
+      else { s.todayCorrect++; c?.hit.push({ who: p.who, zone: zoneOf(r) }) }
+    }))
+    const id = mineByRound[n - 1][0]
+    const team = id != null ? teamById.get(id) : undefined
+    const champion = team ? { team: team.name, logo: team.logo, grade: gradeRound(after, n - 1, team.id) } : null
+    if (team && gradeRound(before, n - 1, team.id) === 'pending') {
+      if (champion!.grade === 'wrong') titleLines.push(`${p.who}'s champion pick is out (${team.name}).`)
+      if (champion!.grade === 'correct') titleLines.push(`${p.who} called the champion (${team.name}).`)
+    }
+    return { who: p.who, ...s, status: 'alive', statusNew: false, unknown: rejected, champion }
+  })
+
+  const ordered = [...changes.values()]
+    .sort((x, y) => (y.busted.length + y.hit.length) - (x.busted.length + x.hit.length) || x.team.localeCompare(y.team))
+  const lines: string[] = []
+  for (const c of ordered) {
+    const parts = (xs: PickemChange['hit']) => PLAYOFF_ZONES
+      .map((z) => ({ z, who: xs.filter((x) => x.zone === z).map((x) => x.who) }))
+      .filter((x) => x.who.length)
+      .map((x) => `the ${PLAYOFF_LABEL[x.z]} pick of ${listNames(x.who)}`)
+    if (c.busted.length) lines.push(`${c.team} ${c.fate}: busts ${listNames(parts(c.busted))}.`)
+    if (c.hit.length) lines.push(`${c.team} ${c.fate}: lands ${listNames(parts(c.hit))}.`)
+  }
+
+  return {
+    playoffs: true,
+    serieId: stage.serieId, tournamentId: stage.tournamentId, league: stage.league, serie: stage.serie,
+    stage: stage.name, lines: [...lines, ...titleLines], changes: ordered,
     standings: standings.sort((x, y) => y.correct - x.correct || x.wrong - y.wrong || x.who.localeCompare(y.who)),
   }
 }
@@ -494,6 +588,7 @@ export interface DayInput {
   facts: Map<string, MatchFacts>
   stages: StageInput[]
   picks: OutsidePick[]
+  playoffPicks?: PlayoffOutsidePick[]
 }
 
 export const OTHER_UPSETS = 5
@@ -574,7 +669,7 @@ export function buildDailyReport(input: DayInput): DailyReport {
     .map((g) => toMatch(g.row as ReportRow, g, input.facts.get(String(g.row.match_id)) ?? null, contextOf(g.row as ReportRow)))
 
   const pickems = input.stages
-    .map((s) => pickemSection(s, input.picks, start, end))
+    .map((s) => pickemSection(s, input.picks, start, end) ?? playoffSection(s, input.playoffPicks ?? [], start, end))
     .filter((p): p is PickemSection => p != null)
 
   const tier1 = recordLine(t1Rows, gradedOf(t1Rows))

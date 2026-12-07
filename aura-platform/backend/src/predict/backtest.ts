@@ -9,6 +9,7 @@
 import { applyMatch, V2_CONFIG, type ModelConfig, type Ratings } from './elo.js'
 import { modelProb, recordH2H, isTier1, isScorable, type H2HMap } from './logic.js'
 import { brier, logLoss, accuracy, type Scored } from './metrics.js'
+import { canonicalMatch } from './teamAliases.js'
 import type { PSMatch } from './pandascore.js'
 
 export { isScorable }
@@ -26,7 +27,9 @@ export function walkForward(history: PSMatch[], cfg: ModelConfig): Row[] {
   const h2h: H2HMap = new Map()
   const rows: Row[] = []
   let i = 0
-  for (const m of history) {
+  for (const raw of history) {
+    // renamed teams keep their history, as in the production backfill
+    const m = canonicalMatch(raw)
     if (!isScorable(m)) continue
     const p = modelProb(r, h2h, m, cfg)!
     rows.push({

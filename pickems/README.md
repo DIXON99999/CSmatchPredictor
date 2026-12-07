@@ -13,4 +13,11 @@ Text works too, one file per person:
     Advance: NIP, Heroic, Liquid, Imperial, Eternal Fire, DENDELE CS
     0-3: GOSH, PVISION
 
+Playoffs (names in any order):
+
+    Playoffs
+    Quarterfinals: FURIA, Vitality, NIP, FUT Esports
+    Semifinals: FURIA, FUT Esports
+    Champion: FURIA
+
 Screenshots here are not committed (see .gitignore); only this README is.

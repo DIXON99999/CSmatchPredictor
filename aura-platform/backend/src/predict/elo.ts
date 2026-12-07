@@ -39,6 +39,9 @@ export interface ModelConfig {
    *  least `share` of its last `last` matches were tier S/A events (needs 10+),
    *  else "low"; one offset per level, learned from top-vs-low maps with K `k`. */
   level?: { k: number; last: number; share: number } | null
+  /** pull a best-of-3+ number toward 50% (log-odds × `shrink`): maps in a
+   *  series aren't independent, so compounding them overrates the favourite */
+  series?: { shrink: number } | null
 }
 
 /** The shipped v2 model, exactly. */
@@ -127,6 +130,13 @@ export function matchProbFromMap(p: number, bo: number): number {
     prob += c * Math.pow(p, k) * Math.pow(1 - p, n - k)
   }
   return prob
+}
+
+/** The series number after `cfg.series`; best-of-1 is left alone. */
+export function temperSeries(p: number, bo: number, cfg: ModelConfig): number {
+  if (!cfg.series || bo < 3) return p
+  const x = p ** cfg.series.shrink, y = (1 - p) ** cfg.series.shrink
+  return x / (x + y)
 }
 
 /** Match start as ms, or undefined when the match has no time. */
@@ -251,7 +261,7 @@ export function predict(r: Ratings, m: PSMatch, cfg: ModelConfig = V2_CONFIG): {
   return {
     teamA: { id: a, name: oa.opponent.name || String(a), elo: ea, games: ra.games },
     teamB: { id: b, name: ob.opponent.name || String(b), elo: eb, games: rb.games },
-    probA: matchProbFromMap(pMap, bo),
+    probA: temperSeries(matchProbFromMap(pMap, bo), bo, cfg),
     bo,
   }
 }

@@ -11,7 +11,7 @@ import type { BTeam } from './bracketGraph'
 import { PICK_COUNT, emptyPicks, pickedCount, sanitize, swissRecords, grade, score, isLocked, lockTime, type Picks, type Zone, type Grade } from './pickemRules'
 import { swissState, picksFrom, POOL_MATCHES, FINAL_TEAMS, STAGE_MATCHES, type PoolMatch, type Finisher } from './swissPools'
 import { simulateChances, picksFromChances, type Chances } from './swissOdds'
-import { OUTSIDE_PICKS } from './pickemPredictions'
+import { OUTSIDE_PICKS, teamIdByName } from './pickemPredictions'
 import { TeamLogo, LiveBadge } from './ui'
 import { dayAndClock } from './time'
 
@@ -88,12 +88,11 @@ export default function SwissBracket({ stage, probs, pickOdds, serieId }: {
 
   // other people's picks for this stage (pickemPredictions.ts), names → team ids
   const outside = useMemo(() => {
-    const byName = new Map([...teamById.values()].map((t) => [t.name.toLowerCase(), t.id]))
     return OUTSIDE_PICKS.filter((o) => o.serie === serieId && o.stage.toLowerCase() === stage.name.toLowerCase()).map((o) => {
       const p = emptyPicks()
       const unknown: string[] = []
       for (const zone of ['30', 'adv', '03'] as Zone[]) o[zone].forEach((name, i) => {
-        const id = byName.get(name.trim().toLowerCase())
+        const id = teamIdByName(teamById.values(), name)
         if (id == null) unknown.push(name)
         else if (i < p[zone].length) p[zone][i] = id
       })

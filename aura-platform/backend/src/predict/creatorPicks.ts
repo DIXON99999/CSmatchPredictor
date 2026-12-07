@@ -18,6 +18,41 @@ export interface OutsidePick {
   '03': string[]
 }
 
+/** A playoff Pick'em: who they have winning each round, in any order. */
+export interface PlayoffOutsidePick {
+  who: string
+  source?: string
+  serie: string
+  /** stage name as shown in the stage tabs, e.g. "Playoffs" */
+  stage: string
+  /** quarterfinal winners (4) */
+  qf: string[]
+  /** semifinal winners (2) */
+  sf: string[]
+  champion: string
+}
+
+export const PLAYOFF_PICKS: PlayoffOutsidePick[] = []
+
+// PandaScore renames teams mid-event (betting-sponsor rules), sometimes back and
+// forth, so a pick written under one name must still find the team. Add a group
+// when the bracket page shows "unmatched".
+const SAME_TEAM: string[][] = [
+  ['BetBoom Team', 'BB Team'],
+  ['1WIN', 'THE ONE'],
+  ['PVISION', 'PARIVISION'],
+  ['GOSH', 'BC.Game Esports'],
+]
+
+/** The id of the stage team a pick names, under any name it has gone by. */
+export function teamIdByName(teams: Iterable<{ id: number; name: string }>, name: string): number | undefined {
+  const norm = (s: string) => s.trim().toLowerCase()
+  const wanted = norm(name)
+  const names = SAME_TEAM.map((g) => g.map(norm)).find((g) => g.includes(wanted)) ?? [wanted]
+  const list = [...teams]
+  return (list.find((t) => norm(t.name) === wanted) ?? list.find((t) => names.includes(norm(t.name))))?.id
+}
+
 // PGL Major Singapore 2026 (serie 11176), Stage 1 — from in-game Pick'em
 // screenshots (pickems/ folder, 21 Nov 2026). Sticker logos: the purple swoosh
 // is 9z and the green shield is Imperial (identified by elimination from the
@@ -99,8 +134,8 @@ export const OUTSIDE_PICKS: OutsidePick[] = [
     '30': ['THE ONE', 'Natus Vincere'],
     adv: ['Liquid', 'PVISION', 'TheMongolz', 'FUT Esports', 'NIP', 'Nemiga'],
     '03': ['G2', 'Astralis'] },
-  // Stage 3 (pickems/Stage 3). Only AustinCS's and dusT's screenshots show the
-  // 0–3 box; the others are cut off above it, so their '03' is empty for now.
+  // Stage 3 (pickems/Stage 3). The white "1" sticker in Mauisnake's
+  // 0–3 box is THE ONE, which this stage lists as 1WIN.
   { who: 'AustinCS', source: ingame3, serie: MAJOR, stage: 'Stage 3',
     '30': ['MOUZ', 'FURIA'],
     adv: ['Vitality', 'Aurora Gaming', 'Team Falcons', 'Spirit', 'Natus Vincere', '100 Thieves'],
@@ -108,27 +143,27 @@ export const OUTSIDE_PICKS: OutsidePick[] = [
   { who: 'Banks', source: ingame3, serie: MAJOR, stage: 'Stage 3',
     '30': ['Spirit', 'Vitality'],
     adv: ['FURIA', 'MOUZ', 'Team Falcons', 'FUT Esports', 'G2', 'Aurora Gaming'],
-    '03': [] },
+    '03': ['100 Thieves', 'Legacy'] },
   { who: 'Hawka', source: ingame3, serie: MAJOR, stage: 'Stage 3',
     '30': ['MOUZ', 'FURIA'],
     adv: ['Vitality', 'Spirit', 'Team Falcons', 'BetBoom Team', 'FUT Esports', 'G2'],
-    '03': [] },
+    '03': ['Legacy', 'Astralis'] },
   { who: 'kingT', source: ingame3, serie: MAJOR, stage: 'Stage 3',
     '30': ['MOUZ', 'Vitality'],
     adv: ['Team Falcons', 'FURIA', 'FUT Esports', 'BetBoom Team', 'Aurora Gaming', 'Spirit'],
-    '03': [] },
+    '03': ['G2', 'Astralis'] },
   { who: 'Mauisnake', source: ingame3, serie: MAJOR, stage: 'Stage 3',
     '30': ['Vitality', 'Spirit'],
     adv: ['MOUZ', 'FURIA', 'FUT Esports', 'BetBoom Team', 'Team Falcons', 'Natus Vincere'],
-    '03': [] },
+    '03': ['Legacy', '1WIN'] },
   { who: 'teddcs', source: ingame3, serie: MAJOR, stage: 'Stage 3',
     '30': ['MOUZ', 'Vitality'],
     adv: ['Spirit', 'Team Falcons', 'BetBoom Team', 'FUT Esports', 'FURIA', 'G2'],
-    '03': [] },
+    '03': ['Legacy', '100 Thieves'] },
   { who: 'Thorin', source: ingame3, serie: MAJOR, stage: 'Stage 3',
     '30': ['Vitality', 'FURIA'],
     adv: ['MOUZ', 'Spirit', 'Team Falcons', 'FUT Esports', 'BetBoom Team', 'Natus Vincere'],
-    '03': [] },
+    '03': ['Legacy', '100 Thieves'] },
   { who: 'dusT', source: ingame3, serie: MAJOR, stage: 'Stage 3',
     '30': ['Vitality', 'Spirit'],
     adv: ['MOUZ', 'FURIA', 'FUT Esports', 'Team Falcons', 'Natus Vincere', 'Aurora Gaming'],
@@ -136,5 +171,5 @@ export const OUTSIDE_PICKS: OutsidePick[] = [
   { who: 'fl0m', source: ingame3, serie: MAJOR, stage: 'Stage 3',
     '30': ['FURIA', 'Team Falcons'],
     adv: ['Spirit', 'MOUZ', 'BetBoom Team', 'Vitality', 'FUT Esports', 'Aurora Gaming'],
-    '03': [] },
+    '03': ['Astralis', 'Legacy'] },
 ]

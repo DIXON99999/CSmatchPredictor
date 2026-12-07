@@ -12,6 +12,9 @@ import { ThemedCard, TeamLogo, LiveBadge, Segmented, Spinner, ErrorNote } from '
 import { dayAndClock, fullDate, relativeDay, shortDate } from './time'
 import { usePoll } from './usePoll'
 import SwissBracket from './SwissBracket'
+import PlayoffPicks from './PlayoffPicks'
+import { usePlayoffSim, type PlayoffSim } from './usePlayoffSim'
+import type { PairOdds } from './swissOdds'
 
 const pct = (x: number) => `${Math.round(x * 100)}%`
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -201,71 +204,107 @@ function Chip({ team, size = 20, invisible, className = '' }: { team: BTeam; siz
   )
 }
 
-function SlotRow({ slot, lm, probs, revealed, hidden }: {
+/** What your simulation adds to one match: who it would put in the slots. */
+interface MatchSim {
+  /** team per slot, drawn or simulated */
+  teams: (BTeam | null)[]
+  winnerId: number | null
+  /** odds for this pairing, keyed by team id */
+  probs: Record<string, number> | undefined
+  pick: ((team: number) => void) | null
+}
+
+function SlotRow({ slot, lm, probs, revealed, hidden, sim, simTeam }: {
   slot: Slot; lm: LaidMatch; probs: Record<string, number> | undefined; revealed: boolean; hidden: boolean
+  sim?: MatchSim; simTeam?: BTeam | null
 }) {
   const m = lm.m
-  const t = slot.team
+  const t = slot.team ?? simTeam ?? null
   const live = m.status === 'running'
+  const picked = !revealed && t != null && sim?.winnerId === t.id
   const won = revealed && t != null && m.winnerId === t.id
   const lost = revealed && t != null && m.winnerId != null && m.winnerId !== t.id
+  const passed = !revealed && t != null && sim?.winnerId != null && sim.winnerId !== t.id
   const score = t && (revealed || live) ? m.scores[String(t.id)] : undefined
   const p = t && probs ? probs[String(t.id)] : undefined
-  return (
-    <div data-slot={slot.key} className={`slot flex h-8 items-center gap-2 px-2.5 text-[13px] transition-opacity duration-500 ${lost ? 'opacity-40' : ''}`}>
-      {t ? <Chip team={t} invisible={hidden} className={won ? 'font-semibold text-white' : 'text-neutral-300'} />
+  const projected = !slot.team && t != null
+  const cls = `slot flex h-8 w-full items-center gap-2 px-2.5 text-left text-[13px] transition-opacity duration-500 ${
+    lost ? 'opacity-40' : passed ? 'opacity-50' : ''} ${picked ? 'bg-violet-500/15' : ''}`
+  const body = (
+    <>
+      {t ? <Chip team={t} invisible={hidden} className={won ? 'font-semibold text-white' : picked ? 'font-semibold text-violet-200' : projected ? 'text-violet-200/80' : 'text-neutral-300'} />
         : <span data-chip className="flex-1 text-neutral-600">TBD</span>}
       {t && !hidden && (
         score != null ? <span className={`font-display tabular-nums ${won ? 'font-bold text-emerald-400' : 'text-neutral-400'}`}>{score}</span>
         : !revealed && m.status !== 'finished' && p != null ? <span className="text-[11px] tabular-nums text-neutral-500">{pct(p)}</span>
         : null
       )}
-    </div>
+    </>
+  )
+  return t && sim?.pick ? (
+    <button type="button" data-slot={slot.key} onClick={() => sim.pick!(t.id)} aria-pressed={picked}
+      aria-label={picked ? `${t.name} picked to win. Click to undo` : `Pick ${t.name} to win`}
+      className={`${cls} cursor-pointer hover:bg-white/[0.07]`}>{body}</button>
+  ) : (
+    <div data-slot={slot.key} className={cls}>{body}</div>
   )
 }
 
-function MatchBox({ lm, probs, st }: { lm: LaidMatch; probs: Record<string, number> | undefined; st: ReplayState }) {
+function MatchBox({ lm, probs, st, sim }: { lm: LaidMatch; probs: Record<string, number> | undefined; st: ReplayState; sim?: MatchSim }) {
   const m = lm.m
   const revealed = m.status === 'finished' && m.winnerId != null && !st.pending.has(m.id)
   const live = m.status === 'running'
   const pick = probs && m.teams.length === 2 ? m.teams.reduce((a, b) => ((probs[String(a.id)] ?? 0) >= (probs[String(b.id)] ?? 0) ? a : b)) : null
   const called = revealed && pick ? pick.id === m.winnerId : null
+  // while you can simulate a match its teams are buttons, so only the header links to it
+  const open = sim && m.status !== 'finished' ? sim : undefined
+  const box = `block w-48 shrink-0 overflow-hidden rounded-xl bg-white/[0.04] ring-1 transition-colors ${live ? 'ring-rose-500/50' : 'ring-white/10'}`
+  const header = 'flex h-6 items-center justify-between gap-2 border-b border-white/5 px-2.5 text-[10px] font-semibold uppercase tracking-wide text-neutral-500'
+  const headerBody = (
+    <>
+      {live ? <LiveBadge /> : revealed ? <span>Final{m.forfeit ? ' · FF' : ''}</span>
+        : m.status === 'finished' ? <span className="normal-case tracking-normal" title={m.scheduledAt ? fullDate(m.scheduledAt) : undefined}>{m.scheduledAt ? relativeDay(m.scheduledAt) : shortDate(m.scheduledAt)}</span>
+        : <span className="truncate normal-case tracking-normal" title={m.scheduledAt ? fullDate(m.scheduledAt) : undefined}>{m.scheduledAt ? dayAndClock(m.scheduledAt) : 'TBA'}</span>}
+      {called != null && (
+        <span className={called ? 'text-emerald-400' : 'text-rose-400'} title={called ? 'The model picked the winner' : 'The model picked the other team'}>
+          {called ? '✓ called' : '✗ upset'}
+        </span>
+      )}
+      {!revealed && m.bo && m.status !== 'finished' && <span className="shrink-0">BO{m.bo}</span>}
+    </>
+  )
+  const rows = lm.slots.map((s, i) => (
+    <SlotRow key={s.key} slot={s} lm={lm} probs={open?.probs ?? probs} revealed={revealed} hidden={st.hidden.has(s.key)}
+      sim={open} simTeam={open?.teams[i]} />
+  ))
   return (
     <div className="flex items-center gap-6">
-      <Link
-        to={`/match/${m.id}`}
-        data-match={m.id}
-        className={`block w-48 shrink-0 overflow-hidden rounded-xl bg-white/[0.04] ring-1 transition-colors hover:bg-white/[0.07] ${
-          live ? 'ring-rose-500/50' : 'ring-white/10'
-        }`}
-      >
-        <div className="flex h-6 items-center justify-between gap-2 border-b border-white/5 px-2.5 text-[10px] font-semibold uppercase tracking-wide text-neutral-500">
-          {live ? <LiveBadge /> : revealed ? <span>Final{m.forfeit ? ' · FF' : ''}</span>
-            : m.status === 'finished' ? <span className="normal-case tracking-normal" title={m.scheduledAt ? fullDate(m.scheduledAt) : undefined}>{m.scheduledAt ? relativeDay(m.scheduledAt) : shortDate(m.scheduledAt)}</span>
-            : <span className="truncate normal-case tracking-normal" title={m.scheduledAt ? fullDate(m.scheduledAt) : undefined}>{m.scheduledAt ? dayAndClock(m.scheduledAt) : 'TBA'}</span>}
-          {called != null && (
-            <span className={called ? 'text-emerald-400' : 'text-rose-400'} title={called ? 'The model picked the winner' : 'The model picked the other team'}>
-              {called ? '✓ called' : '✗ upset'}
-            </span>
-          )}
-          {!revealed && m.bo && m.status !== 'finished' && <span className="shrink-0">BO{m.bo}</span>}
+      {open ? (
+        <div data-match={m.id} className={box}>
+          <Link to={`/match/${m.id}`} title="Match details" className={`${header} hover:text-white`}>{headerBody}</Link>
+          {rows}
         </div>
-        {lm.slots.map((s) => (
-          <SlotRow key={s.key} slot={s} lm={lm} probs={probs} revealed={revealed} hidden={st.hidden.has(s.key)} />
-        ))}
-      </Link>
-      {lm.out && <OutSlot slot={lm.out} hidden={st.hidden.has(lm.out.key) || (lm.out.team != null && !revealed)} />}
+      ) : (
+        <Link to={`/match/${m.id}`} data-match={m.id} className={`${box} hover:bg-white/[0.07]`}>
+          <div className={header}>{headerBody}</div>
+          {rows}
+        </Link>
+      )}
+      {lm.out && <OutSlot slot={lm.out} hidden={st.hidden.has(lm.out.key) || (lm.out.team != null && !revealed)}
+        simTeam={sim?.teams.find((t) => t != null && t.id === sim.winnerId) ?? null} />}
     </div>
   )
 }
 
-function OutSlot({ slot, hidden }: { slot: Slot & { label: string }; hidden: boolean }) {
+function OutSlot({ slot, hidden, simTeam }: { slot: Slot & { label: string }; hidden: boolean; simTeam?: BTeam | null }) {
   const champ = slot.label === 'Champion'
   return (
     <div className={`w-36 shrink-0 rounded-xl px-2.5 py-1.5 ring-1 ${champ ? 'bg-[#ffc93c]/[0.07] ring-[#ffc93c]/40' : 'bg-white/[0.03] ring-white/10'}`}>
       <div className={`text-[10px] font-bold uppercase tracking-wider ${champ ? 'text-[#ffc93c]' : 'text-neutral-500'}`}>{champ ? '🏆 ' : ''}{slot.label}</div>
       <div data-slot={slot.key} className="slot mt-1 flex h-7 items-center text-[13px] font-semibold text-white">
-        {slot.team ? <Chip team={slot.team} invisible={hidden} /> : <span data-chip className="text-neutral-600">TBD</span>}
+        {slot.team ? <Chip team={slot.team} invisible={hidden} />
+          : simTeam ? <Chip team={simTeam} className="text-violet-200" />
+          : <span data-chip className="text-neutral-600">TBD</span>}
       </div>
     </div>
   )
@@ -338,7 +377,38 @@ function Canvas({ refs, lines, children }: { refs: ReturnType<typeof useStageRef
   )
 }
 
-function BracketView({ stage, isLast, probs }: { stage: BracketStage; isLast: boolean; probs: EventBracket['probs'] }) {
+/** Each simulable match of the bracket, from the shared playoff simulation. */
+function matchSims(layout: BracketLayout, play: PlayoffSim, probs: EventBracket['probs'], odds: PairOdds | undefined) {
+  const teams = new Map(play.rounds[0].flatMap((m) => m.teams).map((t) => [t.id, t]))
+  const at = new Map(play.rounds.flatMap((round, r) => round.map((m, i) => [m.id, { r, i }] as const)))
+  const winnerOf = (id: number) => { const x = at.get(id); return x ? play.sim[x.r][x.i] : null }
+  const out = new Map<number, MatchSim>()
+  for (const lm of [...layout.upper, ...layout.lower].flatMap((c) => c.matches)) {
+    const x = at.get(lm.m.id)
+    if (!x) continue // e.g. the 3rd-place match: not part of a Pick'em
+    const sides = lm.slots.map((s) => {
+      if (s.team) return s.team
+      const id = s.from?.type === 'winner' ? winnerOf(s.from.matchId) : null
+      return id != null ? teams.get(id) ?? null : null
+    })
+    const [a, b] = sides
+    const o = a && b ? odds?.[String(a.id)]?.[String(b.id)] : undefined
+    const n = lm.m.bo ?? 3
+    const p = o ? (n >= 5 ? o[2] ?? o[1] : n >= 3 ? o[1] : o[0]) : undefined
+    out.set(lm.m.id, {
+      teams: sides,
+      winnerId: play.sim[x.r][x.i],
+      // a real pairing keeps its own odds; a simulated one is priced from the snapshot
+      probs: probs[lm.m.id] ?? (a && b && p != null ? { [a.id]: p, [b.id]: 1 - p } : undefined),
+      pick: a && b ? (team) => play.pick(x.r, x.i, team) : null,
+    })
+  }
+  return out
+}
+
+function BracketView({ stage, isLast, probs, play, odds }: {
+  stage: BracketStage; isLast: boolean; probs: EventBracket['probs']; play?: PlayoffSim | null; odds?: PairOdds
+}) {
   const layout: BracketLayout = useMemo(() => layoutBracket(stage.matches, isLast), [stage.matches, isLast])
   const moves = useMemo(() => bracketMoves(layout), [layout])
   const refs = useStageRefs()
@@ -352,6 +422,7 @@ function BracketView({ stage, isLast, probs }: { stage: BracketStage; isLast: bo
     ])
   }, [layout])
   const lines = useConnectors(refs.content, links, replay.state.hidden)
+  const sims = play ? matchSims(layout, play, probs, odds) : null
   const hasLower = layout.lower.length > 0
   const lowerLabel = layout.lower.some((c) => c.matches.some((x) => /lower/i.test(x.m.name))) ? 'Lower bracket' : undefined
   return (
@@ -361,7 +432,7 @@ function BracketView({ stage, isLast, probs }: { stage: BracketStage; isLast: bo
         <Row label={hasLower && lowerLabel ? 'Upper bracket' : undefined}>
           {layout.upper.map((c, i) => (
             <Col key={i} label={c.label}>
-              {c.matches.map((lm) => <MatchBox key={lm.m.id} lm={lm} probs={probs[lm.m.id]} st={replay.state} />)}
+              {c.matches.map((lm) => <MatchBox key={lm.m.id} lm={lm} probs={probs[lm.m.id]} st={replay.state} sim={sims?.get(lm.m.id)} />)}
             </Col>
           ))}
         </Row>
@@ -369,12 +440,26 @@ function BracketView({ stage, isLast, probs }: { stage: BracketStage; isLast: bo
           <Row label={lowerLabel}>
             {layout.lower.map((c, i) => (
               <Col key={i} label={c.label}>
-                {c.matches.map((lm) => <MatchBox key={lm.m.id} lm={lm} probs={probs[lm.m.id]} st={replay.state} />)}
+                {c.matches.map((lm) => <MatchBox key={lm.m.id} lm={lm} probs={probs[lm.m.id]} st={replay.state} sim={sims?.get(lm.m.id)} />)}
               </Col>
             ))}
           </Row>
         )}
       </Canvas>
+    </>
+  )
+}
+
+/** A bracket stage with its Pick'em panel, both reading one simulation. */
+function PlayoffStage({ stage, isLast, data }: { stage: BracketStage; isLast: boolean; data: EventBracket }) {
+  const play = usePlayoffSim(stage)
+  const pickOdds = data.stageOdds?.[stage.tournamentId]
+  return (
+    <>
+      {play && <PlayoffPicks stage={stage} play={play} pickOdds={pickOdds} serieId={data.serieId} />}
+      {stage.matches.length === 0
+        ? <p className="py-10 text-sm text-neutral-500">{stage.name}: matches haven't been drawn yet.</p>
+        : <BracketView stage={stage} isLast={isLast} probs={data.probs} play={play} odds={pickOdds?.odds} />}
     </>
   )
 }
@@ -423,15 +508,15 @@ export default function BracketPage() {
         )}
       </ThemedCard>
       <div className="mt-5">
-        {stage.matches.length === 0
-          ? <p className="py-10 text-sm text-neutral-500">{stage.name}: matches haven't been drawn yet.</p>
-          : stage.hasBracket
-            ? <BracketView key={stage.tournamentId} stage={stage} isLast={idx === data.stages.length - 1} probs={data.probs} />
+        {stage.hasBracket
+          ? <PlayoffStage key={stage.tournamentId} stage={stage} isLast={idx === data.stages.length - 1} data={data} />
+          : stage.matches.length === 0
+            ? <p className="py-10 text-sm text-neutral-500">{stage.name}: matches haven't been drawn yet.</p>
             : <SwissBracket key={stage.tournamentId} stage={stage} probs={data.probs} pickOdds={data.stageOdds?.[stage.tournamentId]} serieId={data.serieId} />}
       </div>
       {stage.hasBracket && (
         <p className="mt-6 text-[11px] text-neutral-600">
-          Percentages are the model's pre-match odds (live odds while a match is on). ✓ called / ✗ upset = whether the model's pick won.
+          Percentages are the model's pre-match odds (live odds while a match is on). ✓ called / ✗ upset = whether the model's pick won. In a playoff bracket, click a team to send it through (violet = your simulation).
         </p>
       )}
     </div>

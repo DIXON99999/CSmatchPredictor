@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { explainPrediction, formString, modelProb, recordH2H, isScorable, isLoggable, teamLogo, type H2HMap } from './logic'
 import { applyMatch, V2_CONFIG, expected, matchProbFromMap, type Ratings } from './elo'
-import { V3_CONFIG } from './model'
+import { V3_CONFIG, V5_CONFIG } from './model'
 import type { PSMatch } from './pandascore'
 
 const DAY = 86_400_000
@@ -28,7 +28,7 @@ function league(cfg = V2_CONFIG) {
 }
 
 describe('explainPrediction', () => {
-  for (const [name, cfg] of [['v2', V2_CONFIG], ['v3', V3_CONFIG]] as const) {
+  for (const [name, cfg] of [['v2', V2_CONFIG], ['v3', V3_CONFIG], ['v5', V5_CONFIG]] as const) {
     test(`${name}: final probability is exactly what the live model predicts`, () => {
       const { r, h2h } = league(cfg)
       for (const [a, b] of [[1, 2], [2, 1], [3, 4], [1, 4], [2, 3]]) {
